@@ -551,8 +551,22 @@ async function handleRequest(req, res) {
   if (pathname === '/api/custom-game/arm' && req.method === 'POST') {
     try {
       const body = await parseJsonBody(req);
-      const teamId = body.teamId ? String(body.teamId).toLowerCase().replace(/[^a-z0-9_-]/g, '_') : 'custom_team';
-      const teamKey = `team_${teamId}`;
+      const rawId = String(body.teamId || body.espnId || '').trim();
+      const rawName = String(body.teamName || '').toLowerCase();
+      let teamKey;
+      if (rawId === '152' || rawName.includes('wolfpack')) {
+        teamKey = 'wolfpack';
+      } else if (rawId === '7' || rawName.includes('hurricanes')) {
+        teamKey = 'canes';
+      } else if (rawId === '16' || rawName.includes('vikings')) {
+        teamKey = 'vikings';
+      } else if (rawId === '2633' || rawName.includes('volunteers')) {
+        teamKey = 'vols';
+      } else {
+        const cleanId = rawId ? rawId.toLowerCase().replace(/[^a-z0-9_-]/g, '_') : 'custom';
+        teamKey = `team_${cleanId}`;
+      }
+
       const primaryHex = body.primaryColor || '#CC0000';
       const secondaryHex = body.secondaryColor || '#FFFFFF';
       const accentHex = body.accentColor || '#000000';
@@ -562,17 +576,21 @@ async function handleRequest(req, res) {
       const primaryXy = rgbToXy(primaryRgb[0], primaryRgb[1], primaryRgb[2]);
 
       const sport = body.sport || 'College Football';
-      const isHockey = sport.toLowerCase().includes('hockey');
+      const sportStr = `${sport} ${body.league || ''} ${rawName}`.toLowerCase();
+      const isFootball = sportStr.includes('football') || sportStr.includes('ncaaf') || sportStr.includes('nfl');
+      const isHockey = sportStr.includes('hockey') || sportStr.includes('nhl');
 
+      const baseTeam = TEAMS[teamKey] || {};
       const dynamicTeam = {
+        ...baseTeam,
         id: teamKey,
-        name: body.teamName || 'Custom Team',
-        short: body.teamShort || body.abbreviation || 'Team',
-        league: body.league || 'ESPN',
+        name: body.teamName || baseTeam.name || 'Custom Team',
+        short: body.teamShort || body.abbreviation || baseTeam.short || 'Team',
+        league: body.league || baseTeam.league || 'ESPN',
         sport: sport,
-        location: body.location || '',
-        espnId: String(body.teamId || body.espnId),
-        sportPath: body.sportPath || 'football/college-football',
+        location: body.location || baseTeam.location || '',
+        espnId: String(body.teamId || body.espnId || baseTeam.espnId),
+        sportPath: body.sportPath || baseTeam.sportPath || 'football/college-football',
         yahooLeague: isHockey ? 'nhl' : (sport.toLowerCase().includes('college') ? 'ncaaf' : 'nfl'),
         primaryColor: primaryHex,
         secondaryColor: secondaryHex,
@@ -580,7 +598,7 @@ async function handleRequest(req, res) {
         ambientRgb: primaryRgb,
         ambientXy: primaryXy,
         brightness: 254,
-        logo: body.logo || '',
+        logo: body.logo || baseTeam.logo || '',
         celebration: {
           style: isHockey ? 'siren_strobe' : 'touchdown_burst',
           colors: [
@@ -591,10 +609,10 @@ async function handleRequest(req, res) {
           ],
           durationMs: (userConfig.general?.celebrationDurationSeconds || 20) * 1000,
           flashIntervalMs: 220,
-          audioKey: isHockey ? 'nhl_goal_horn' : 'wolfpack_touchdown',
-          celebrationTitle: `${(body.teamShort || 'TEAM').toUpperCase()} SCORE!`,
-          celebrationTagline: `${(body.teamName || 'TEAM').toUpperCase()} CELEBRATION! 🚨⚡`,
-          soundDescription: 'Team Celebration'
+          audioKey: isHockey ? 'nhl_goal_horn' : (teamKey === 'wolfpack' ? 'wolfpack_touchdown' : (teamKey === 'vols' ? 'rocky_top' : (teamKey === 'vikings' ? 'gjallarhorn' : 'wolfpack_touchdown'))),
+          celebrationTitle: isFootball ? `${(body.teamShort || baseTeam.short || 'TEAM').toUpperCase()} TOUCHDOWN!` : (isHockey ? `${(body.teamShort || baseTeam.short || 'TEAM').toUpperCase()} GOAL!` : `${(body.teamShort || baseTeam.short || 'TEAM').toUpperCase()} SCORE!`),
+          celebrationTagline: `${(body.teamName || baseTeam.name || 'TEAM').toUpperCase()} CELEBRATION! 🚨⚡`,
+          soundDescription: baseTeam.celebration?.soundDescription || 'Team Celebration'
         },
         defaultMatch: {
           opponent: body.opponent?.name || 'Opponent',

@@ -1513,6 +1513,48 @@ function applyFixtureColors(fixtures) {
   if (f2 && fixtures.floorRight) f2.style.setProperty('--fixture-rgb', fixtures.floorRight.join(', '));
 }
 
+// Dynamic sport type classification helper
+function getSportType(team, match) {
+  const t = team || (state.teams && state.activeTeam ? state.teams[state.activeTeam] : null) || {};
+  const m = match || (state.matches && state.activeTeam ? state.matches[state.activeTeam] : null) || state.match || {};
+  const s = `${t.sport || ''} ${t.league || ''} ${t.sportPath || ''} ${t.id || ''} ${t.name || ''} ${m.sport || ''} ${m.league || ''} ${m.sportPath || ''}`.toLowerCase();
+
+  if (s.includes('football') || s.includes('ncaaf') || s.includes('nfl') || s.includes('wolfpack') || s.includes('vikings') || s.includes('vols')) {
+    return 'football';
+  }
+  if (s.includes('hockey') || s.includes('nhl') || s.includes('canes') || s.includes('hurricanes')) {
+    return 'hockey';
+  }
+  if (s.includes('baseball') || s.includes('mlb')) {
+    return 'baseball';
+  }
+  if (s.includes('basketball') || s.includes('nba') || s.includes('ncaam') || s.includes('ncaaw')) {
+    return 'basketball';
+  }
+  if (s.includes('soccer') || s.includes('mls') || s.includes('epl')) {
+    return 'soccer';
+  }
+  return 'football';
+}
+
+function getScoreButtonInfo(team, match) {
+  const sport = getSportType(team, match);
+  switch (sport) {
+    case 'football':
+      return { text: 'TOUCHDOWN +6', event: 'TOUCHDOWN', points: 6, periodName: 'Quarter', totalPeriods: 4 };
+    case 'hockey':
+      return { text: 'GOAL +1', event: 'GOAL', points: 1, periodName: 'Period', totalPeriods: 3 };
+    case 'baseball':
+      return { text: 'HOME RUN +1', event: 'HOME RUN', points: 1, periodName: 'Inning', totalPeriods: 9 };
+    case 'basketball':
+      return { text: '3-POINTER +3', event: '3-POINTER', points: 3, periodName: 'Quarter', totalPeriods: 4 };
+    case 'soccer':
+      return { text: 'GOAL +1', event: 'GOAL', points: 1, periodName: 'Half', totalPeriods: 2 };
+    default:
+      return { text: 'TOUCHDOWN +6', event: 'TOUCHDOWN', points: 6, periodName: 'Quarter', totalPeriods: 4 };
+  }
+}
+
 // Update Dynamic CSS Variables and theme
 function updateThemeColors() {
   const root = document.documentElement;
@@ -1539,8 +1581,8 @@ function updateThemeColors() {
 
     const btnSimScoreText = document.getElementById('btn-sim-score-text');
     if (btnSimScoreText) {
-      const isFootball = team.id === 'vikings' || team.id === 'wolfpack' || team.id === 'vols';
-      btnSimScoreText.textContent = isFootball ? 'TOUCHDOWN +6' : 'GOAL +1';
+      const sportInfo = getScoreButtonInfo(team, state.match);
+      btnSimScoreText.textContent = sportInfo.text;
     }
 
     const hueTeamBtnText = document.getElementById('hue-team-btn-text');
@@ -1671,16 +1713,16 @@ function renderScoreboard() {
   const isScheduled = !isLive && !isFinal;
 
   // Period & Clock Display (Mockup Stadium Style)
-  const isHockey = (team.sport || '').toLowerCase().includes('hockey');
+  const sportInfo = getScoreButtonInfo(team, m);
   const periodLabel = document.getElementById('period-label-text');
   if (periodLabel) {
-    periodLabel.textContent = isHockey ? 'Period' : 'Quarter';
+    periodLabel.textContent = sportInfo.periodName;
   }
 
   // Update Period Dots
   const periodWrap = document.getElementById('period-dots-wrap');
   if (periodWrap) {
-    const totalPeriods = isHockey ? 3 : 4;
+    const totalPeriods = sportInfo.totalPeriods;
     const periodStr = (m.period || '').toLowerCase();
     let currentPeriod = 1;
     if (periodStr.includes('2')) currentPeriod = 2;
@@ -1834,8 +1876,7 @@ function renderScoreboard() {
   }
 
   if (elements.btnSimScoreText) {
-    const isFootballTeam = team.id === 'vikings' || team.id === 'wolfpack' || team.id === 'vols';
-    elements.btnSimScoreText.textContent = isFootballTeam ? 'TOUCHDOWN +6' : 'GOAL +1';
+    elements.btnSimScoreText.textContent = sportInfo.text;
   }
 }
 
@@ -1959,15 +2000,18 @@ function hideCelebrationDisplay() {
 // Local Client-Side Celebration Runner
 let localFlashInterval = null;
 
-function runLocalCelebration(teamId, eventName = 'GOAL') {
+function runLocalCelebration(teamId, eventName = null) {
   const team = state.teams[teamId];
   if (!team) return;
+
+  const sportInfo = getScoreButtonInfo(team, state.match);
+  const resolvedEvent = eventName || sportInfo.event;
 
   const systemEnabled = state.config?.general?.systemEnabled !== false;
   if (!systemEnabled) {
     if (elements.matchLastEvent) {
       const orig = elements.matchLastEvent.textContent;
-      elements.matchLastEvent.textContent = `⏸️ Score Event (${eventName}) — Light flashing suppressed (System in Standby)`;
+      elements.matchLastEvent.textContent = `⏸️ Score Event (${resolvedEvent}) — Light flashing suppressed (System in Standby)`;
       elements.matchLastEvent.style.color = '#fbbf24';
       setTimeout(() => {
         if (elements.matchLastEvent) {
@@ -1983,13 +2027,18 @@ function runLocalCelebration(teamId, eventName = 'GOAL') {
   updateThemeColors();
 
   const durationMs = (state.config?.general?.celebrationDurationSeconds || 20) * 1000;
+  const defaultTitle = resolvedEvent === 'TOUCHDOWN'
+    ? `${(team.short || team.name || 'TEAM').toUpperCase()} TOUCHDOWN!`
+    : (resolvedEvent === 'GOAL'
+      ? `${(team.short || team.name || 'TEAM').toUpperCase()} GOAL!`
+      : `${(team.short || team.name || 'TEAM').toUpperCase()} SCORE!`);
 
   triggerCelebrationDisplay({
-    celebrationTitle: team.celebration?.celebrationTitle || 'GOAL!',
-    celebrationTagline: team.celebration?.celebrationTagline || 'CELEBRATION!',
+    celebrationTitle: team.celebration?.celebrationTitle || defaultTitle,
+    celebrationTagline: team.celebration?.celebrationTagline || `${(team.name || 'TEAM').toUpperCase()} CELEBRATION! 🚨⚡`,
     audioKey: team.celebration?.audioKey,
     durationMs,
-    scoreEvent: { type: eventName }
+    scoreEvent: { type: resolvedEvent }
   });
 
   if (localFlashInterval) clearInterval(localFlashInterval);
@@ -2605,9 +2654,10 @@ function setupEventListeners() {
   const btnSimScore = document.getElementById('btn-sim-score');
   if (btnSimScore) {
     btnSimScore.addEventListener('click', async () => {
-      const isFootball = state.activeTeam === 'vikings' || state.activeTeam === 'wolfpack' || state.activeTeam === 'vols';
-      const pts = isFootball ? 6 : 1;
-      const evtName = isFootball ? 'TOUCHDOWN' : 'GOAL';
+      const team = state.teams[state.activeTeam];
+      const sportInfo = getScoreButtonInfo(team, state.match);
+      const pts = sportInfo.points;
+      const evtName = sportInfo.event;
 
       try {
         const res = await fetch('/api/simulate-score', {
@@ -2685,8 +2735,11 @@ function setupEventListeners() {
         }
       } catch (err) {
         if (state.match) {
-          state.match.scoreOpponent = (state.match.scoreOpponent || 0) + 1;
-          state.match.lastEvent = `OPPONENT SCORE (+1 pt)`;
+          const team = state.teams[state.activeTeam];
+          const sport = getSportType(team, state.match);
+          const oppPts = sport === 'football' ? 3 : 1;
+          state.match.scoreOpponent = (state.match.scoreOpponent || 0) + oppPts;
+          state.match.lastEvent = `OPPONENT SCORE (+${oppPts} pt${oppPts > 1 ? 's' : ''})`;
           state.match.winProbability = calculateClientWinProb(state.match, state.teams[state.activeTeam]);
           renderScoreboard();
         }
@@ -3811,33 +3864,75 @@ async function armSelectedGameTeam() {
   const secondaryRgb = hexToRgbClient(secondaryHex);
   const accentRgb = hexToRgbClient(accentHex);
 
-  const teamId = competitor.id ? String(competitor.id) : 'custom';
-  const teamKey = `team_${teamId}`;
-  const isHockey = (selectedTickerGame.sport || '').toLowerCase().includes('hockey');
+  const rawId = String(competitor.id || '').trim();
+  const rawName = String(competitor.name || '').toLowerCase();
+  let teamKey;
+  if (rawId === '152' || rawName.includes('wolfpack')) {
+    teamKey = 'wolfpack';
+  } else if (rawId === '7' || rawName.includes('hurricanes')) {
+    teamKey = 'canes';
+  } else if (rawId === '16' || rawName.includes('vikings')) {
+    teamKey = 'vikings';
+  } else if (rawId === '2633' || rawName.includes('volunteers')) {
+    teamKey = 'vols';
+  } else {
+    const cleanId = rawId ? rawId.toLowerCase().replace(/[^a-z0-9_-]/g, '_') : 'custom';
+    teamKey = `team_${cleanId}`;
+  }
+
+  const sportStr = `${selectedTickerGame.sport || ''} ${selectedTickerGame.league || ''} ${selectedTickerGame.sportPath || ''} ${rawName}`.toLowerCase();
+  const isFootball = sportStr.includes('football') || sportStr.includes('ncaaf') || sportStr.includes('nfl');
+  const isHockey = sportStr.includes('hockey') || sportStr.includes('nhl');
+  const isBaseball = sportStr.includes('baseball') || sportStr.includes('mlb');
+  const isBasketball = sportStr.includes('basketball') || sportStr.includes('nba');
+
+  const baseTeam = state.teams[teamKey] || {};
+
+  const celebrationTitle = isFootball
+    ? `${(competitor.short || competitor.name || baseTeam.short || 'TEAM').toUpperCase()} TOUCHDOWN!`
+    : (isHockey
+      ? `${(competitor.short || competitor.name || baseTeam.short || 'TEAM').toUpperCase()} GOAL!`
+      : (isBaseball
+        ? `${(competitor.short || competitor.name || baseTeam.short || 'TEAM').toUpperCase()} HOME RUN!`
+        : `${(competitor.short || competitor.name || baseTeam.short || 'TEAM').toUpperCase()} SCORE!`));
+
+  const audioKey = isHockey
+    ? 'nhl_goal_horn'
+    : (teamKey === 'wolfpack'
+      ? 'wolfpack_touchdown'
+      : (teamKey === 'vols'
+        ? 'rocky_top'
+        : (teamKey === 'vikings'
+          ? 'gjallarhorn'
+          : (isFootball ? 'wolfpack_touchdown' : 'nhl_goal_horn'))));
+
+  const celebrationStyle = isHockey ? 'siren_strobe' : 'touchdown_burst';
 
   const dynamicTeam = {
+    ...baseTeam,
     id: teamKey,
-    name: competitor.name || 'Custom Team',
-    short: competitor.short || competitor.abbreviation || 'Team',
-    league: selectedTickerGame.league || 'ESPN',
-    sport: selectedTickerGame.sport || 'College Football',
-    espnId: String(competitor.id),
-    sportPath: selectedTickerGame.sportPath || 'football/college-football',
+    name: competitor.name || baseTeam.name || 'Custom Team',
+    short: competitor.short || competitor.abbreviation || baseTeam.short || 'Team',
+    league: selectedTickerGame.league || baseTeam.league || 'ESPN',
+    sport: selectedTickerGame.sport || baseTeam.sport || (isFootball ? 'College Football' : (isHockey ? 'Hockey' : 'Sports')),
+    espnId: String(competitor.id || baseTeam.espnId || ''),
+    sportPath: selectedTickerGame.sportPath || baseTeam.sportPath || (isFootball ? 'football/college-football' : 'hockey/nhl'),
+    yahooLeague: isHockey ? 'nhl' : (isFootball ? (selectedTickerGame.league === 'NFL' ? 'nfl' : 'ncaaf') : 'mlb'),
     primaryColor: primaryHex,
     secondaryColor: secondaryHex,
     accentColor: accentHex,
     ambientRgb: primaryRgb,
     brightness: 254,
-    logo: competitor.logo || '',
+    logo: competitor.logo || baseTeam.logo || '',
     celebration: {
-      style: isHockey ? 'siren_strobe' : 'touchdown_burst',
+      style: celebrationStyle,
       colors: [primaryRgb, secondaryRgb, accentRgb, secondaryRgb],
       durationMs: (state.config?.general?.celebrationDurationSeconds || 20) * 1000,
       flashIntervalMs: 220,
-      audioKey: isHockey ? 'nhl_goal_horn' : 'wolfpack_touchdown',
-      celebrationTitle: `${(competitor.short || 'TEAM').toUpperCase()} SCORE!`,
-      celebrationTagline: `${(competitor.name || 'TEAM').toUpperCase()} CELEBRATION! 🚨⚡`,
-      soundDescription: 'Team Celebration'
+      audioKey: audioKey,
+      celebrationTitle: celebrationTitle,
+      celebrationTagline: `${(competitor.name || baseTeam.name || 'TEAM').toUpperCase()} CELEBRATION! 🚨⚡`,
+      soundDescription: baseTeam.celebration?.soundDescription || (isFootball ? 'Touchdown Celebration Horn' : 'Goal Horn')
     },
     defaultMatch: {
       opponent: opponent?.name || 'Opponent',
@@ -3847,8 +3942,8 @@ async function armSelectedGameTeam() {
       homeAway: role,
       scoreTeam: competitor.score || 0,
       scoreOpponent: opponent?.score || 0,
-      period: selectedTickerGame.period || '1st',
-      clock: selectedTickerGame.clock || '15:00',
+      period: selectedTickerGame.period || (isFootball ? '1st' : 'P1'),
+      clock: selectedTickerGame.clock || (isFootball ? '15:00' : '20:00'),
       lastEvent: `Matchup: ${competitor.name} vs ${opponent?.name || 'Opponent'}`,
       isLive: selectedTickerGame.status === 'LIVE' || selectedTickerGame.gameState === 'in',
       venue: selectedTickerGame.venue || '',
@@ -3910,9 +4005,18 @@ async function armSelectedGameTeam() {
         body: JSON.stringify(payload)
       });
 
-      if (res.ok && res.data && res.data.match) {
-        state.match = res.data.match;
-        state.matches[teamKey] = res.data.match;
+      if (res.ok && res.data) {
+        if (res.data.teamKey) {
+          state.activeTeam = res.data.teamKey;
+        }
+        if (res.data.team) {
+          state.teams[state.activeTeam] = res.data.team;
+        }
+        if (res.data.match) {
+          state.match = res.data.match;
+          state.matches[state.activeTeam] = res.data.match;
+        }
+        updateThemeColors();
         renderScoreboard();
         updateTeamCardsSchedule();
       }
@@ -4079,10 +4183,10 @@ function calculateClientWinProb(match, team) {
     return 50.0;
   }
   const scoreDiff = (match.scoreTeam || 0) - (match.scoreOpponent || 0);
-  const sport = (team?.sport || match.sport || '').toLowerCase();
-  const isFootball = sport.includes('football');
-  const isSoccer = sport.includes('soccer') || sport.includes('epl');
-  const isHockey = sport.includes('hockey');
+  const sport = getSportType(team, match);
+  const isFootball = sport === 'football';
+  const isSoccer = sport === 'soccer';
+  const isHockey = sport === 'hockey';
 
   let scale = 14.0;
   if (isSoccer) scale = 2.2;

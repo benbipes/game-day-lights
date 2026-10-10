@@ -617,9 +617,12 @@ export class EspnService {
     const match = this.matches[teamId];
     if (!match) return null;
 
-    const isFootball = teamId === 'vikings' || teamId === 'wolfpack' || teamId === 'vols';
+    const team = TEAMS[teamId];
+    const sportStr = `${team?.sport || ''} ${team?.league || ''} ${match.sport || ''} ${match.league || ''} ${teamId}`.toLowerCase();
+    const isFootball = sportStr.includes('football') || sportStr.includes('ncaaf') || sportStr.includes('nfl') || teamId === 'vikings' || teamId === 'wolfpack' || teamId === 'vols';
+    const isHockey = sportStr.includes('hockey') || sportStr.includes('nhl') || teamId === 'canes';
     const points = options.points || (isFootball ? 6 : 1);
-    const eventName = options.event || (isFootball ? 'TOUCHDOWN' : 'GOAL');
+    const eventName = options.event || (isFootball ? 'TOUCHDOWN' : (isHockey ? 'GOAL' : 'SCORE'));
     const player = options.player || this.getRandomPlayer(teamId);
 
     match.scoreTeam = (match.scoreTeam || 0) + points;
@@ -653,7 +656,10 @@ export class EspnService {
     const match = this.matches[teamId];
     if (!match) return null;
 
-    const points = (teamId === 'vikings' || teamId === 'wolfpack' || teamId === 'vols') ? 3 : 1;
+    const team = TEAMS[teamId];
+    const sportStr = `${team?.sport || ''} ${team?.league || ''} ${match.sport || ''} ${match.league || ''} ${teamId}`.toLowerCase();
+    const isFootball = sportStr.includes('football') || sportStr.includes('ncaaf') || sportStr.includes('nfl') || teamId === 'vikings' || teamId === 'wolfpack' || teamId === 'vols';
+    const points = isFootball ? 3 : 1;
     match.scoreOpponent = (match.scoreOpponent || 0) + points;
     match.status = 'LIVE';
     match.gameState = 'in';
