@@ -3386,8 +3386,8 @@ async function fetchEspnDirectForTeam(teamId) {
 
     const homeAway = teamComp?.homeAway || 'home';
     const statusType = isLive ? 'LIVE' : (compState === 'post' ? 'FINAL' : 'SCHEDULED');
-    const rawScoreTeam = teamComp?.score?.value ?? (teamComp?.score?.displayValue ? parseInt(teamComp.score.displayValue, 10) : null);
-    const rawScoreOpp = oppComp?.score?.value ?? (oppComp?.score?.displayValue ? parseInt(oppComp.score.displayValue, 10) : null);
+    let rawScoreTeam = teamComp?.score?.value ?? (teamComp?.score?.displayValue ? parseInt(teamComp.score.displayValue, 10) : (teamComp?.score !== undefined ? parseInt(teamComp.score, 10) : null));
+    let rawScoreOpp = oppComp?.score?.value ?? (oppComp?.score?.displayValue ? parseInt(oppComp.score.displayValue, 10) : (oppComp?.score !== undefined ? parseInt(oppComp.score, 10) : null));
 
     const venueName = comp.venue?.fullName || 'TBD';
     const venueCity = comp.venue?.address?.city ? ` (${comp.venue.address.city})` : '';
@@ -3397,7 +3397,7 @@ async function fetchEspnDirectForTeam(teamId) {
                       comp.broadcasts?.[0]?.names?.[0] ||
                       'TBD';
 
-    const detail = comp.status?.type?.detail || comp.status?.type?.description || 'Upcoming';
+    let detail = comp.status?.type?.detail || comp.status?.type?.description || 'Upcoming';
     let period = 'Upcoming';
     let clock = 'Pregame';
 
@@ -3412,15 +3412,6 @@ async function fetchEspnDirectForTeam(teamId) {
       clock = detail;
     }
 
-    let lastEventText = '';
-    if (isLive) {
-      lastEventText = comp.situation?.lastPlay?.text || `LIVE: ${team.short} ${rawScoreTeam ?? 0} - ${rawScoreOpp ?? 0} ${oppComp?.team?.abbreviation || 'OPP'}`;
-    } else if (compState === 'post') {
-      lastEventText = `FINAL: ${teamComp?.team?.shortDisplayName || team.short} ${rawScoreTeam ?? 0}, ${oppComp?.team?.shortDisplayName || 'OPP'} ${rawScoreOpp ?? 0}`;
-    } else {
-      lastEventText = `Upcoming Matchup: ${event.name} • ${detail}`;
-    }
-
     // Query ESPN summary for live betting lines and predictor
     let summaryData = null;
     if (team.sportPath && event.id) {
@@ -3429,6 +3420,45 @@ async function fetchEspnDirectForTeam(teamId) {
         const sumRes = await fetch(sumUrl);
         if (sumRes.ok) summaryData = await sumRes.json();
       } catch (sumErr) {}
+    }
+
+    const sumHeaderComp = summaryData?.header?.competitions?.[0];
+    if (sumHeaderComp) {
+      const sumTeamComp = sumHeaderComp.competitors?.find(c =>
+        String(c.team?.id) === String(team.espnId) ||
+        (c.team?.displayName && c.team.displayName.toLowerCase().includes(team.short.toLowerCase()))
+      );
+      const sumOppComp = sumHeaderComp.competitors?.find(c => c !== sumTeamComp);
+      if (sumTeamComp && sumTeamComp.score !== undefined && sumTeamComp.score !== null) {
+        rawScoreTeam = parseInt(sumTeamComp.score, 10);
+      }
+      if (sumOppComp && sumOppComp.score !== undefined && sumOppComp.score !== null) {
+        rawScoreOpp = parseInt(sumOppComp.score, 10);
+      }
+      if (sumHeaderComp.status?.type?.detail) {
+        detail = sumHeaderComp.status.type.detail;
+      }
+      if (sumHeaderComp.status?.displayClock) {
+        clock = sumHeaderComp.status.displayClock;
+      }
+      if (sumHeaderComp.status?.period) {
+        period = team.sport.includes('Football') ? `Q${sumHeaderComp.status.period}` : `Period ${sumHeaderComp.status.period}`;
+      }
+    }
+
+    let lastEventText = '';
+    if (isLive) {
+      const latestDrivePlay = summaryData?.drives?.current?.plays?.slice(-1)[0]?.text;
+      const lastScoringPlay = summaryData?.scoringPlays?.slice(-1)[0]?.text;
+      const compPlay = comp.situation?.lastPlay?.text;
+      const playText = latestDrivePlay || compPlay || lastScoringPlay;
+      lastEventText = playText
+        ? `LIVE: ${playText}`
+        : `LIVE: ${team.short} ${rawScoreTeam ?? 0} - ${rawScoreOpp ?? 0} ${oppComp?.team?.abbreviation || 'OPP'}`;
+    } else if (compState === 'post') {
+      lastEventText = `FINAL: ${teamComp?.team?.shortDisplayName || team.short} ${rawScoreTeam ?? 0}, ${oppComp?.team?.shortDisplayName || 'OPP'} ${rawScoreOpp ?? 0}`;
+    } else {
+      lastEventText = `Upcoming Matchup: ${event.name} • ${detail}`;
     }
 
     // Odds

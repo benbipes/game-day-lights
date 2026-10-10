@@ -95,7 +95,12 @@ export class EspnService {
       // 1. Check today's league scoreboard
       if (team.sportPath) {
         try {
-          const sbUrl = `https://site.api.espn.com/apis/site/v2/sports/${team.sportPath}/scoreboard`;
+          let sbUrl = `https://site.api.espn.com/apis/site/v2/sports/${team.sportPath}/scoreboard`;
+          if (team.sportPath.includes('college-football')) {
+            sbUrl += '?groups=80&limit=100';
+          } else if (team.sportPath.includes('college-basketball')) {
+            sbUrl += '?groups=50&limit=100';
+          }
           const sbRes = await fetch(sbUrl, { signal: AbortSignal.timeout(4500) });
           if (sbRes.ok) {
             const sbData = await sbRes.json();
@@ -112,7 +117,7 @@ export class EspnService {
         }
       }
 
-      // 2. Query team official schedule to find upcoming and recent games
+      // 2. Query team official schedule to find upcoming, live, and recent games
       let schedEvents = [];
       if (team.sportPath && team.espnId) {
         try {
@@ -122,6 +127,9 @@ export class EspnService {
             const schedData = await schedRes.json();
             schedEvents = schedData.events || [];
             const events = schedEvents;
+
+            // Find in-progress game (state is 'in')
+            const liveEvent = events.find(e => e.competitions?.[0]?.status?.type?.state === 'in');
 
             // Find next upcoming game (state is 'pre')
             upcomingEvent = events.find(e => {
@@ -135,16 +143,26 @@ export class EspnService {
               lastCompletedEvent = completed[completed.length - 1];
             }
 
-            // If scoreboard didn't find a live game today, prioritize:
-            // 1. A live game if any
-            // 2. Upcoming game
-            // 3. Most recent completed game
-            if (!event || event.competitions?.[0]?.status?.type?.state === 'post') {
-              if (upcomingEvent) {
-                event = upcomingEvent;
-              } else if (lastCompletedEvent) {
-                event = lastCompletedEvent;
-              }
+            // Selection Priority:
+            // 1. Any LIVE in-progress game (state === 'in') from scoreboard OR schedule!
+            // 2. If no live game, check for scheduled game today / upcoming game ('pre')
+            // 3. Fall back to most recent completed game ('post')
+            const scoreboardState = event?.competitions?.[0]?.status?.type?.state;
+            if (scoreboardState === 'in') {
+              // Scoreboard has an active live game
+            } else if (liveEvent) {
+              // Schedule has a live in-progress game!
+              event = liveEvent;
+            } else if (scoreboardState === 'pre') {
+              // Scoreboard has upcoming game today
+            } else if (upcomingEvent) {
+              // Next upcoming game from schedule
+              event = upcomingEvent;
+            } else if (scoreboardState === 'post') {
+              // Completed game from scoreboard today
+            } else if (lastCompletedEvent) {
+              // Last completed game from schedule
+              event = lastCompletedEvent;
             }
           }
         } catch (schedErr) {
@@ -169,8 +187,8 @@ export class EspnService {
       const homeAway = teamComp?.homeAway || 'home';
       const statusType = isLive ? 'LIVE' : (state === 'post' ? 'FINAL' : 'SCHEDULED');
 
-      const rawScoreTeam = teamComp?.score?.value ?? (teamComp?.score?.displayValue ? parseInt(teamComp.score.displayValue, 10) : null);
-      const rawScoreOpp = oppComp?.score?.value ?? (oppComp?.score?.displayValue ? parseInt(oppComp.score.displayValue, 10) : null);
+      let rawScoreTeam = teamComp?.score?.value ?? (teamComp?.score?.displayValue ? parseInt(teamComp.score.displayValue, 10) : (teamComp?.score !== undefined ? parseInt(teamComp.score, 10) : null));
+      let rawScoreOpp = oppComp?.score?.value ?? (oppComp?.score?.displayValue ? parseInt(oppComp.score.displayValue, 10) : (oppComp?.score !== undefined ? parseInt(oppComp.score, 10) : null));
 
       const venueName = comp.venue?.fullName || 'TBD Stadium';
       const venueCity = comp.venue?.address?.city ? ` (${comp.venue.address.city})` : '';
@@ -180,7 +198,7 @@ export class EspnService {
                         comp.broadcasts?.[0]?.names?.[0] ||
                         'TBD';
 
-      const detail = comp.status?.type?.detail || comp.status?.type?.description || 'Upcoming';
+      let detail = comp.status?.type?.detail || comp.status?.type?.description || 'Upcoming';
       let period = 'Upcoming';
       let clock = 'Pregame';
 
@@ -195,16 +213,6 @@ export class EspnService {
         clock = detail;
       }
 
-      // Friendly last event / ticker text
-      let lastEventText = '';
-      if (isLive) {
-        lastEventText = comp.situation?.lastPlay?.text || `LIVE: ${team.short} ${rawScoreTeam ?? 0} - ${rawScoreOpp ?? 0} ${oppComp?.team?.abbreviation || 'OPP'}`;
-      } else if (state === 'post') {
-        lastEventText = `FINAL: ${teamComp?.team?.shortDisplayName || team.short} ${rawScoreTeam ?? 0}, ${oppComp?.team?.shortDisplayName || 'OPP'} ${rawScoreOpp ?? 0}`;
-      } else {
-        lastEventText = `Upcoming Matchup: ${event.name} • ${detail}`;
-      }
-
       // 3. Query ESPN game summary to obtain live betting lines and matchup predictor / win probability
       let summaryData = null;
       if (team.sportPath && event.id) {
@@ -217,6 +225,47 @@ export class EspnService {
         } catch (sumErr) {
           // Fallback to competition data
         }
+      }
+
+      // If summary header competition is available, use its latest score and status
+      const sumHeaderComp = summaryData?.header?.competitions?.[0];
+      if (sumHeaderComp) {
+        const sumTeamComp = sumHeaderComp.competitors?.find(c =>
+          String(c.team?.id) === String(team.espnId) ||
+          (c.team?.displayName && c.team.displayName.toLowerCase().includes(team.short.toLowerCase()))
+        );
+        const sumOppComp = sumHeaderComp.competitors?.find(c => c !== sumTeamComp);
+        if (sumTeamComp && sumTeamComp.score !== undefined && sumTeamComp.score !== null) {
+          rawScoreTeam = parseInt(sumTeamComp.score, 10);
+        }
+        if (sumOppComp && sumOppComp.score !== undefined && sumOppComp.score !== null) {
+          rawScoreOpp = parseInt(sumOppComp.score, 10);
+        }
+        if (sumHeaderComp.status?.type?.detail) {
+          detail = sumHeaderComp.status.type.detail;
+        }
+        if (sumHeaderComp.status?.displayClock) {
+          clock = sumHeaderComp.status.displayClock;
+        }
+        if (sumHeaderComp.status?.period) {
+          period = team.sport.includes('Football') ? `Q${sumHeaderComp.status.period}` : `Period ${sumHeaderComp.status.period}`;
+        }
+      }
+
+      // Friendly last event / ticker text
+      let lastEventText = '';
+      if (isLive) {
+        const latestDrivePlay = summaryData?.drives?.current?.plays?.slice(-1)[0]?.text;
+        const lastScoringPlay = summaryData?.scoringPlays?.slice(-1)[0]?.text;
+        const compPlay = comp.situation?.lastPlay?.text;
+        const playText = latestDrivePlay || compPlay || lastScoringPlay;
+        lastEventText = playText
+          ? `LIVE: ${playText}`
+          : `LIVE: ${team.short} ${rawScoreTeam ?? 0} - ${rawScoreOpp ?? 0} ${oppComp?.team?.abbreviation || 'OPP'}`;
+      } else if (state === 'post') {
+        lastEventText = `FINAL: ${teamComp?.team?.shortDisplayName || team.short} ${rawScoreTeam ?? 0}, ${oppComp?.team?.shortDisplayName || 'OPP'} ${rawScoreOpp ?? 0}`;
+      } else {
+        lastEventText = `Upcoming Matchup: ${event.name} • ${detail}`;
       }
 
       // Parse Betting Odds (DraftKings / ESPN BET)
@@ -307,7 +356,7 @@ export class EspnService {
             const now = new Date();
             const futureEvents = schedEvents.filter(e => {
               const compState = e.competitions?.[0]?.status?.type?.state;
-              if (compState === 'in') return true;
+              if (compState === 'in') return false; // Show active live game on main score card
               if (compState === 'pre') {
                 const gameDate = new Date(e.date);
                 return isNaN(gameDate.getTime()) || gameDate.getTime() >= (now.getTime() - 4 * 3600 * 1000);
