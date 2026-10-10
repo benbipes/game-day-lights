@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TEAMS, DEFAULT_USER_CONFIG } from './config.js';
-import { LightService, rgbToXy } from './lightService.js';
+import { LightService, rgbToXy, hexToRgb } from './lightService.js';
 import { EspnService } from './espnService.js';
 
 // Philips Hue Bridge uses internal self-signed TLS certificates on local private LAN
@@ -37,6 +37,19 @@ if (fs.existsSync(CONFIG_FILE)) {
     };
   } catch (err) {
     console.error('Error loading config file, using defaults:', err);
+  }
+}
+
+// Merge any saved custom teams into runtime TEAMS
+if (userConfig.customTeams && typeof userConfig.customTeams === 'object') {
+  for (const [key, t] of Object.entries(userConfig.customTeams)) {
+    const primaryRgb = hexToRgb(t.primaryColor || '#CC0000');
+    const primaryXy = rgbToXy(primaryRgb[0], primaryRgb[1], primaryRgb[2]);
+    TEAMS[key] = {
+      ...t,
+      ambientRgb: primaryRgb,
+      ambientXy: primaryXy
+    };
   }
 }
 
@@ -520,6 +533,117 @@ async function handleRequest(req, res) {
       return sendJson(res, 200, { success: true, systemEnabled: newVal });
     } catch (err) {
       return sendJson(res, 500, { error: err.message });
+    }
+  }
+
+  // GET /api/ticker - Live ESPN Scores Ticker across NCAAF, NFL, NHL, MLB
+  if (pathname === '/api/ticker' && req.method === 'GET') {
+    try {
+      const force = parsedUrl.searchParams.get('refresh') === 'true';
+      const games = await espnService.getTickerGames(force);
+      return sendJson(res, 200, { success: true, count: games.length, games });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err.message, games: [] });
+    }
+  }
+
+  // POST /api/custom-game/arm - Select & Arm any ESPN game and team
+  if (pathname === '/api/custom-game/arm' && req.method === 'POST') {
+    try {
+      const body = await parseJsonBody(req);
+      const teamId = body.teamId ? String(body.teamId).toLowerCase().replace(/[^a-z0-9_-]/g, '_') : 'custom_team';
+      const teamKey = `team_${teamId}`;
+      const primaryHex = body.primaryColor || '#CC0000';
+      const secondaryHex = body.secondaryColor || '#FFFFFF';
+      const accentHex = body.accentColor || '#000000';
+      const primaryRgb = hexToRgb(primaryHex);
+      const secondaryRgb = hexToRgb(secondaryHex);
+      const accentRgb = hexToRgb(accentHex);
+      const primaryXy = rgbToXy(primaryRgb[0], primaryRgb[1], primaryRgb[2]);
+
+      const sport = body.sport || 'College Football';
+      const isHockey = sport.toLowerCase().includes('hockey');
+
+      const dynamicTeam = {
+        id: teamKey,
+        name: body.teamName || 'Custom Team',
+        short: body.teamShort || body.abbreviation || 'Team',
+        league: body.league || 'ESPN',
+        sport: sport,
+        location: body.location || '',
+        espnId: String(body.teamId || body.espnId),
+        sportPath: body.sportPath || 'football/college-football',
+        yahooLeague: isHockey ? 'nhl' : (sport.toLowerCase().includes('college') ? 'ncaaf' : 'nfl'),
+        primaryColor: primaryHex,
+        secondaryColor: secondaryHex,
+        accentColor: accentHex,
+        ambientRgb: primaryRgb,
+        ambientXy: primaryXy,
+        brightness: 254,
+        logo: body.logo || '',
+        celebration: {
+          style: isHockey ? 'siren_strobe' : 'touchdown_burst',
+          colors: [
+            primaryRgb,
+            secondaryRgb,
+            accentRgb,
+            secondaryRgb
+          ],
+          durationMs: (userConfig.general?.celebrationDurationSeconds || 20) * 1000,
+          flashIntervalMs: 220,
+          audioKey: isHockey ? 'nhl_goal_horn' : 'wolfpack_touchdown',
+          celebrationTitle: `${(body.teamShort || 'TEAM').toUpperCase()} SCORE!`,
+          celebrationTagline: `${(body.teamName || 'TEAM').toUpperCase()} CELEBRATION! 🚨⚡`,
+          soundDescription: 'Team Celebration'
+        },
+        defaultMatch: {
+          opponent: body.opponent?.name || 'Opponent',
+          opponentShort: body.opponent?.abbreviation || body.opponent?.short || 'OPP',
+          opponentLogo: body.opponent?.logo || '',
+          homeAway: body.homeAway || 'home',
+          scoreTeam: body.scoreTeam || 0,
+          scoreOpponent: body.scoreOpponent || 0,
+          period: body.period || '1st',
+          clock: body.clock || '15:00',
+          lastEvent: `Matchup: ${body.teamName} vs ${body.opponent?.name || 'Opponent'}`,
+          upcomingGames: []
+        }
+      };
+
+      // Register team in runtime TEAMS
+      TEAMS[teamKey] = dynamicTeam;
+
+      // Update user config
+      if (!userConfig.customTeams) userConfig.customTeams = {};
+      userConfig.customTeams[teamKey] = dynamicTeam;
+      userConfig.general.activeTeam = teamKey;
+
+      saveConfigToFile(userConfig);
+      lightService.updateConfig(userConfig);
+
+      // Immediately set ambient lighting to new team color!
+      await lightService.setAmbientLighting(teamKey, true);
+
+      // Immediately fetch live game data for this team from ESPN
+      await espnService.fetchTeamGame(teamKey);
+
+      // Broadcast updates
+      broadcastSse('teams_update', { teams: TEAMS });
+      broadcastSse('config_update', { config: userConfig });
+      broadcastSse('state_update', {
+        activeTeam: teamKey,
+        currentColor: primaryRgb,
+        match: espnService.getMatch(teamKey)
+      });
+
+      return sendJson(res, 200, {
+        success: true,
+        teamKey,
+        team: dynamicTeam,
+        match: espnService.getMatch(teamKey)
+      });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err.message });
     }
   }
 

@@ -22,6 +22,18 @@ export function rgbToXy(red, green, blue) {
   return [parseFloat((X / sum).toFixed(4)), parseFloat((Y / sum).toFixed(4))];
 }
 
+// Hex to [R, G, B] converter
+export function hexToRgb(hex) {
+  if (!hex) return [255, 255, 255];
+  let clean = String(hex).replace(/^#/, '').trim();
+  if (clean.length === 3) {
+    clean = clean.split('').map(c => c + c).join('');
+  }
+  const num = parseInt(clean, 16);
+  if (isNaN(num) || clean.length !== 6) return [255, 255, 255];
+  return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+}
+
 // Helper to determine if target type represents a Hue room/group
 export function isGroupTarget(targetType) {
   if (!targetType) return true;

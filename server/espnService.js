@@ -53,6 +53,106 @@ export class EspnService {
     return this.matches;
   }
 
+  // Fetch active and upcoming games across sports for the ESPN live score ticker
+  async getTickerGames(forceRefresh = false) {
+    const now = Date.now();
+    if (!forceRefresh && this.tickerCache && (now - (this.tickerCacheTime || 0) < 15000)) {
+      return this.tickerCache;
+    }
+
+    const sportFeeds = [
+      { key: 'ncaaf', name: 'NCAAF', sport: 'College Football', path: 'football/college-football', params: '?groups=80&limit=100' },
+      { key: 'nfl', name: 'NFL', sport: 'Football', path: 'football/nfl', params: '' },
+      { key: 'nhl', name: 'NHL', sport: 'Hockey', path: 'hockey/nhl', params: '' },
+      { key: 'mlb', name: 'MLB', sport: 'Baseball', path: 'baseball/mlb', params: '' }
+    ];
+
+    try {
+      const settled = await Promise.allSettled(sportFeeds.map(async feed => {
+        const url = `https://site.api.espn.com/apis/site/v2/sports/${feed.path}/scoreboard${feed.params}`;
+        const res = await fetch(url, { signal: AbortSignal.timeout(3500) });
+        if (!res.ok) return [];
+        const data = await res.json();
+        return (data.events || []).map(ev => {
+          const comp = ev.competitions?.[0] || {};
+          const home = comp.competitors?.find(c => c.homeAway === 'home') || comp.competitors?.[0];
+          const away = comp.competitors?.find(c => c.homeAway === 'away') || comp.competitors?.[1];
+          const state = comp.status?.type?.state || 'pre';
+          const isLive = state === 'in';
+          const isFinal = state === 'post';
+
+          const formatColor = (raw, fallback) => {
+            if (!raw) return fallback;
+            const clean = String(raw).trim().replace(/^#/, '');
+            return `#${clean.toUpperCase()}`;
+          };
+
+          const homeColor = formatColor(home?.team?.color, '#CC0000');
+          const homeAltColor = formatColor(home?.team?.alternateColor, '#FFFFFF');
+          const awayColor = formatColor(away?.team?.color, '#CEB888');
+          const awayAltColor = formatColor(away?.team?.alternateColor, '#2C2A29');
+
+          const detail = comp.status?.type?.detail || comp.status?.type?.description || (isLive ? 'LIVE' : (isFinal ? 'FINAL' : 'UPCOMING'));
+
+          return {
+            id: String(ev.id),
+            name: ev.name || `${away?.team?.displayName || 'Away'} at ${home?.team?.displayName || 'Home'}`,
+            shortName: ev.shortName || `${away?.team?.abbreviation || 'AWY'} @ ${home?.team?.abbreviation || 'HOM'}`,
+            date: ev.date || null,
+            sportPath: feed.path,
+            sport: feed.sport,
+            league: feed.name,
+            status: isLive ? 'LIVE' : (isFinal ? 'FINAL' : 'UPCOMING'),
+            gameState: state,
+            statusDetail: detail,
+            clock: comp.status?.displayClock || '',
+            period: comp.status?.period ? (feed.key === 'nhl' ? `P${comp.status.period}` : `Q${comp.status.period}`) : '',
+            venue: comp.venue?.fullName || '',
+            broadcast: comp.broadcasts?.[0]?.media?.shortName || comp.broadcasts?.[0]?.names?.[0] || '',
+            homeTeam: {
+              id: String(home?.team?.id || ''),
+              name: home?.team?.displayName || 'Home',
+              short: home?.team?.shortDisplayName || home?.team?.name || 'Home',
+              abbreviation: home?.team?.abbreviation || 'HOM',
+              score: home?.score !== undefined ? (parseInt(home.score, 10) || 0) : 0,
+              color: homeColor,
+              alternateColor: homeAltColor,
+              logo: home?.team?.logo || ''
+            },
+            awayTeam: {
+              id: String(away?.team?.id || ''),
+              name: away?.team?.displayName || 'Away',
+              short: away?.team?.shortDisplayName || away?.team?.name || 'Away',
+              abbreviation: away?.team?.abbreviation || 'AWY',
+              score: away?.score !== undefined ? (parseInt(away.score, 10) || 0) : 0,
+              color: awayColor,
+              alternateColor: awayAltColor,
+              logo: away?.team?.logo || ''
+            }
+          };
+        });
+      }));
+
+      const allGames = settled.flatMap(s => s.status === 'fulfilled' ? s.value : []);
+
+      // Sort priority: LIVE games first, then UPCOMING today, then FINAL
+      allGames.sort((a, b) => {
+        const priority = { LIVE: 0, UPCOMING: 1, FINAL: 2 };
+        const pA = priority[a.status] ?? 3;
+        const pB = priority[b.status] ?? 3;
+        if (pA !== pB) return pA - pB;
+        if (a.date && b.date) return new Date(a.date) - new Date(b.date);
+        return 0;
+      });
+
+      this.tickerCache = allGames;
+      this.tickerCacheTime = now;
+      return allGames;
+    } catch (err) {
+      return this.tickerCache || [];
+    }
+  }
+
   startPolling(intervalMs = 30000) {
     if (this.pollingInterval) clearInterval(this.pollingInterval);
     // Initial fetch immediately

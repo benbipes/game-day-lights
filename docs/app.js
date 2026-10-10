@@ -2216,10 +2216,25 @@ function initSse() {
       } catch (err) {}
     });
 
+    evtSource.addEventListener('teams_update', (e) => {
+      try {
+        const data = JSON.parse(e.data);
+        if (data.teams) {
+          state.teams = { ...state.teams, ...data.teams };
+          renderTeamSelectDropdown();
+          updateThemeColors();
+        }
+      } catch (err) {}
+    });
+
     evtSource.addEventListener('state_update', (e) => {
       try {
         const data = JSON.parse(e.data);
-        if (data.activeTeam) state.activeTeam = data.activeTeam;
+        if (data.activeTeam) {
+          state.activeTeam = data.activeTeam;
+          renderTeamSelectDropdown();
+          if (typeof renderTickerCards === 'function') renderTickerCards();
+        }
         if (data.currentColor) state.currentRgb = data.currentColor;
         if (data.mode) state.mode = data.mode;
         state.isCelebrating = !!data.isCelebrating;
@@ -3321,20 +3336,736 @@ function setupEventListeners() {
   }
 }
 
+// Render dynamic options in the top header armed-team-select dropdown
+function renderTeamSelectDropdown() {
+  const select = document.getElementById('armed-team-select');
+  if (!select) return;
+
+  const currentVal = state.activeTeam;
+  select.innerHTML = '';
+
+  for (const [key, t] of Object.entries(state.teams)) {
+    const opt = document.createElement('option');
+    opt.value = key;
+    opt.textContent = t.name || key;
+    if (key === currentVal) opt.selected = true;
+    select.appendChild(opt);
+  }
+}
+
+// ==========================================================================
+// Section: ESPN Live Score Ticker & Game Selection Modal Engine
+// ==========================================================================
+
+let tickerGamesList = [];
+let currentTickerFilter = 'all';
+let selectedTickerGame = null;
+let selectedPickerRole = 'home';
+let miniStrobeInterval = null;
+
+// Parse hex to RGB array [r, g, b]
+function hexToRgbClient(hex) {
+  if (!hex) return [255, 255, 255];
+  let clean = String(hex).replace(/^#/, '').trim();
+  if (clean.length === 3) {
+    clean = clean.split('').map(c => c + c).join('');
+  }
+  const num = parseInt(clean, 16);
+  if (isNaN(num) || clean.length !== 6) return [255, 255, 255];
+  return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+}
+
+// Fetch live ticker games from local backend or direct ESPN API
+async function fetchTickerGames(forceRefresh = false) {
+  const refreshBtn = document.getElementById('ticker-refresh-btn');
+  if (refreshBtn) refreshBtn.classList.add('spinning');
+
+  const countLabel = document.getElementById('ticker-count-label');
+  if (countLabel && (!tickerGamesList || tickerGamesList.length === 0)) {
+    countLabel.textContent = 'Updating scores...';
+  }
+
+  let games = [];
+  const isHttp = window.location.protocol === 'http:' || window.location.protocol === 'https:';
+  if (isHttp && isLocalEnvironment()) {
+    try {
+      const url = `/api/ticker${forceRefresh ? '?refresh=true' : ''}`;
+      const res = await safeFetchJson(url);
+      if (res.ok && res.data && Array.isArray(res.data.games)) {
+        games = res.data.games;
+      }
+    } catch (e) {
+      console.warn('[Ticker] Server fetch error:', e);
+    }
+  }
+
+  // Fallback for standalone / GitHub Pages: direct ESPN scoreboards
+  if (!games || games.length === 0) {
+    try {
+      const endpoints = [
+        { sport: 'College Football', league: 'NCAAF', sportPath: 'football/college-football', url: 'https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?groups=80&limit=100' },
+        { sport: 'Football', league: 'NFL', sportPath: 'football/nfl', url: 'https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard' },
+        { sport: 'Hockey', league: 'NHL', sportPath: 'hockey/nhl', url: 'https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard' },
+        { sport: 'Baseball', league: 'MLB', sportPath: 'baseball/mlb', url: 'https://site.api.espn.com/apis/site/v2/sports/baseball/mlb/scoreboard' }
+      ];
+
+      const settled = await Promise.allSettled(endpoints.map(async (ep) => {
+        const res = await fetch(ep.url);
+        if (!res.ok) return [];
+        const data = await res.json();
+        const events = data.events || [];
+
+        return events.map(ev => {
+          const comp = ev.competitions?.[0] || {};
+          const compState = comp.status?.type?.state || 'pre';
+          const isLive = compState === 'in';
+          const isFinal = compState === 'post';
+          const status = isLive ? 'LIVE' : (isFinal ? 'FINAL' : 'UPCOMING');
+
+          const home = comp.competitors?.find(c => c.homeAway === 'home') || comp.competitors?.[0];
+          const away = comp.competitors?.find(c => c.homeAway === 'away') || comp.competitors?.[1];
+
+          const homeColor = home?.team?.color ? `#${home.team.color.replace(/^#/, '')}` : '#CC0000';
+          const homeAltColor = home?.team?.alternateColor ? `#${home.team.alternateColor.replace(/^#/, '')}` : '#FFFFFF';
+          const awayColor = away?.team?.color ? `#${away.team.color.replace(/^#/, '')}` : '#002244';
+          const awayAltColor = away?.team?.alternateColor ? `#${away.team.alternateColor.replace(/^#/, '')}` : '#FFFFFF';
+
+          const broadcast = comp.broadcasts?.[0]?.names?.[0] || comp.broadcasts?.[0]?.media?.shortName || '';
+          const venue = comp.venue?.fullName || '';
+
+          return {
+            id: ev.id,
+            name: ev.name || `${away?.team?.displayName || 'Away'} at ${home?.team?.displayName || 'Home'}`,
+            shortName: ev.shortName || `${away?.team?.abbreviation || 'AWY'} @ ${home?.team?.abbreviation || 'HME'}`,
+            date: ev.date,
+            sportPath: ep.sportPath,
+            sport: ep.sport,
+            league: ep.league,
+            status,
+            gameState: compState,
+            statusDetail: comp.status?.type?.shortDetail || comp.status?.type?.detail || (isLive ? 'In Progress' : (isFinal ? 'Final' : 'Upcoming')),
+            clock: comp.status?.displayClock || '',
+            period: comp.status?.period ? (ep.sport.includes('Football') ? `Q${comp.status.period}` : `P${comp.status.period}`) : '',
+            venue,
+            broadcast,
+            homeTeam: {
+              id: home?.team?.id || '',
+              name: home?.team?.displayName || 'Home Team',
+              short: home?.team?.shortDisplayName || home?.team?.name || 'Home',
+              abbreviation: home?.team?.abbreviation || 'HME',
+              score: home?.score !== undefined ? (parseInt(home.score, 10) || 0) : 0,
+              color: homeColor,
+              alternateColor: homeAltColor,
+              logo: home?.team?.logo || ''
+            },
+            awayTeam: {
+              id: away?.team?.id || '',
+              name: away?.team?.displayName || 'Away Team',
+              short: away?.team?.shortDisplayName || away?.team?.name || 'Away',
+              abbreviation: away?.team?.abbreviation || 'AWY',
+              score: away?.score !== undefined ? (parseInt(away.score, 10) || 0) : 0,
+              color: awayColor,
+              alternateColor: awayAltColor,
+              logo: away?.team?.logo || ''
+            }
+          };
+        });
+      }));
+
+      games = settled.flatMap(s => s.status === 'fulfilled' ? s.value : []);
+      games.sort((a, b) => {
+        const priority = { LIVE: 0, UPCOMING: 1, FINAL: 2 };
+        const pA = priority[a.status] ?? 3;
+        const pB = priority[b.status] ?? 3;
+        if (pA !== pB) return pA - pB;
+        if (a.date && b.date) return new Date(a.date) - new Date(b.date);
+        return 0;
+      });
+    } catch (directErr) {
+      console.warn('[Ticker] Direct ESPN fetch error:', directErr);
+    }
+  }
+
+  if (games && games.length > 0) {
+    tickerGamesList = games;
+    renderTickerCards();
+  }
+
+  if (refreshBtn) {
+    setTimeout(() => { refreshBtn.classList.remove('spinning'); }, 500);
+  }
+}
+
+// Render the game cards in the ticker track
+function renderTickerCards() {
+  const track = document.getElementById('ticker-track');
+  const countLabel = document.getElementById('ticker-count-label');
+  if (!track) return;
+
+  if (!tickerGamesList || tickerGamesList.length === 0) {
+    track.innerHTML = `
+      <div class="ticker-placeholder" style="color: #64748b; font-size: 0.75rem; padding: 0.5rem 1rem;">
+        No active ESPN games found right now.
+      </div>
+    `;
+    if (countLabel) countLabel.textContent = '0 Games';
+    return;
+  }
+
+  // Filter games
+  let filtered = tickerGamesList;
+  if (currentTickerFilter === 'live') {
+    filtered = tickerGamesList.filter(g => g.status === 'LIVE' || g.gameState === 'in');
+  } else if (currentTickerFilter !== 'all') {
+    filtered = tickerGamesList.filter(g => (g.league || '').toLowerCase() === currentTickerFilter.toLowerCase());
+  }
+
+  const liveCount = tickerGamesList.filter(g => g.status === 'LIVE' || g.gameState === 'in').length;
+  if (countLabel) {
+    countLabel.textContent = `${filtered.length} Games (${liveCount} Live)`;
+  }
+
+  if (filtered.length === 0) {
+    track.innerHTML = `
+      <div class="ticker-placeholder" style="color: #64748b; font-size: 0.75rem; padding: 0.5rem 1rem;">
+        No ${currentTickerFilter.toUpperCase()} games right now.
+      </div>
+    `;
+    return;
+  }
+
+  const activeEspnId = String(state.teams[state.activeTeam]?.espnId || '');
+  const activeShort = (state.teams[state.activeTeam]?.short || '').toLowerCase();
+
+  track.innerHTML = filtered.map(game => {
+    const isLive = game.status === 'LIVE' || game.gameState === 'in';
+    const isFinal = game.status === 'FINAL' || game.gameState === 'post';
+
+    // Is this game the currently armed game?
+    const isArmed = (activeEspnId && (String(game.homeTeam?.id) === activeEspnId || String(game.awayTeam?.id) === activeEspnId)) ||
+      (activeShort && (game.homeTeam?.name.toLowerCase().includes(activeShort) || game.awayTeam?.name.toLowerCase().includes(activeShort)));
+
+    let statusDisplay = game.statusDetail || 'Upcoming';
+    if (isLive) {
+      statusDisplay = `● ${game.period || ''} ${game.clock || ''}`.trim() || '● LIVE';
+    } else if (isFinal) {
+      statusDisplay = 'FINAL';
+    } else if (game.date) {
+      try {
+        const d = new Date(game.date);
+        statusDisplay = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+      } catch (e) {}
+    }
+
+    const awayScore = game.awayTeam?.score ?? 0;
+    const homeScore = game.homeTeam?.score ?? 0;
+    const awayWinning = (isLive || isFinal) && awayScore > homeScore;
+    const homeWinning = (isLive || isFinal) && homeScore > awayScore;
+
+    return `
+      <div class="ticker-game-card ${isArmed ? 'armed' : ''}" data-game-id="${escapeHtml(game.id)}" title="Click to select & arm lights for this game">
+        <div class="ticker-card-header">
+          <span class="ticker-sport-tag">${escapeHtml(game.league || game.sport)}</span>
+          <span class="ticker-status-tag ${isLive ? 'live' : ''}">${escapeHtml(statusDisplay)}</span>
+          ${isArmed ? '<span class="ticker-arm-badge">ARMED ⚡</span>' : ''}
+        </div>
+
+        <div class="ticker-team-row">
+          <div class="ticker-team-left">
+            ${game.awayTeam?.logo
+              ? `<img src="${escapeHtml(game.awayTeam.logo)}" alt="" class="ticker-team-logo" onerror="this.style.display='none'">`
+              : `<span class="ticker-team-logo-placeholder">🏈</span>`}
+            <span class="ticker-team-name" title="${escapeHtml(game.awayTeam?.name || 'Away')}">${escapeHtml(game.awayTeam?.short || game.awayTeam?.abbreviation || 'AWY')}</span>
+          </div>
+          <span class="ticker-team-score ${awayWinning ? 'winning' : ''}">${isLive || isFinal ? awayScore : ''}</span>
+        </div>
+
+        <div class="ticker-team-row">
+          <div class="ticker-team-left">
+            ${game.homeTeam?.logo
+              ? `<img src="${escapeHtml(game.homeTeam.logo)}" alt="" class="ticker-team-logo" onerror="this.style.display='none'">`
+              : `<span class="ticker-team-logo-placeholder">🏈</span>`}
+            <span class="ticker-team-name" title="${escapeHtml(game.homeTeam?.name || 'Home')}">${escapeHtml(game.homeTeam?.short || game.homeTeam?.abbreviation || 'HME')}</span>
+          </div>
+          <span class="ticker-team-score ${homeWinning ? 'winning' : ''}">${isLive || isFinal ? homeScore : ''}</span>
+        </div>
+
+        <div class="ticker-card-footer">
+          <span>${escapeHtml(game.broadcast || '')}</span>
+          <span class="ticker-click-hint">⚡ Select & Arm</span>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  // Attach card click handlers
+  track.querySelectorAll('.ticker-game-card').forEach(card => {
+    card.addEventListener('click', () => {
+      const gameId = card.getAttribute('data-game-id');
+      const found = tickerGamesList.find(g => String(g.id) === String(gameId));
+      if (found) {
+        openGamePickerModal(found);
+      }
+    });
+  });
+}
+
+// Open the Game & Team Picker Modal
+function openGamePickerModal(game) {
+  selectedTickerGame = game;
+  const modal = document.getElementById('game-picker-modal');
+  if (!modal) return;
+
+  const isLive = game.status === 'LIVE' || game.gameState === 'in';
+  const isFinal = game.status === 'FINAL' || game.gameState === 'post';
+
+  // Summary Banner
+  const summaryLeague = document.getElementById('picker-summary-league');
+  const summaryTitle = document.getElementById('picker-summary-title');
+  const summaryStatus = document.getElementById('picker-summary-status');
+  const summaryMeta = document.getElementById('picker-summary-meta');
+
+  if (summaryLeague) summaryLeague.textContent = `${game.league || game.sport} • ${game.sport.toUpperCase()}`;
+  if (summaryTitle) summaryTitle.textContent = `${game.awayTeam?.name} vs ${game.homeTeam?.name}`;
+  if (summaryStatus) {
+    let statText = game.statusDetail || 'Upcoming';
+    if (isLive) statText = `● LIVE ${game.period || ''} ${game.clock || ''}`.trim();
+    else if (isFinal) statText = '🏁 FINAL';
+    summaryStatus.textContent = statText;
+    summaryStatus.style.color = isLive ? '#ef4444' : (isFinal ? '#4ade80' : '#ffd700');
+  }
+  if (summaryMeta) {
+    const metaParts = [game.venue, game.broadcast].filter(Boolean);
+    summaryMeta.textContent = metaParts.join(' • ') || 'Live ESPN Data';
+  }
+
+  // Away Card
+  const awayLogo = document.getElementById('picker-logo-away');
+  const awayName = document.getElementById('picker-name-away');
+  const awayAbbr = document.getElementById('picker-abbr-away');
+  const awayScore = document.getElementById('picker-score-away');
+
+  if (awayLogo) {
+    awayLogo.src = game.awayTeam?.logo || '';
+    awayLogo.style.display = game.awayTeam?.logo ? 'block' : 'none';
+  }
+  if (awayName) awayName.textContent = game.awayTeam?.name || 'Away Team';
+  if (awayAbbr) awayAbbr.textContent = game.awayTeam?.abbreviation || game.awayTeam?.short || 'AWY';
+  if (awayScore) awayScore.textContent = isLive || isFinal ? String(game.awayTeam?.score ?? 0) : '-';
+
+  // Home Card
+  const homeLogo = document.getElementById('picker-logo-home');
+  const homeName = document.getElementById('picker-name-home');
+  const homeAbbr = document.getElementById('picker-abbr-home');
+  const homeScore = document.getElementById('picker-score-home');
+
+  if (homeLogo) {
+    homeLogo.src = game.homeTeam?.logo || '';
+    homeLogo.style.display = game.homeTeam?.logo ? 'block' : 'none';
+  }
+  if (homeName) homeName.textContent = game.homeTeam?.name || 'Home Team';
+  if (homeAbbr) homeAbbr.textContent = game.homeTeam?.abbreviation || game.homeTeam?.short || 'HME';
+  if (homeScore) homeScore.textContent = isLive || isFinal ? String(game.homeTeam?.score ?? 0) : '-';
+
+  // Default selection: if current active team is Away, pick Away; else Home
+  const activeEspnId = String(state.teams[state.activeTeam]?.espnId || '');
+  if (activeEspnId && String(game.awayTeam?.id) === activeEspnId) {
+    selectPickerCompetitor('away');
+  } else {
+    selectPickerCompetitor('home');
+  }
+
+  modal.classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeGamePickerModal() {
+  const modal = document.getElementById('game-picker-modal');
+  if (modal) modal.classList.add('hidden');
+  document.body.style.overflow = '';
+  if (miniStrobeInterval) {
+    clearInterval(miniStrobeInterval);
+    miniStrobeInterval = null;
+  }
+}
+
+// Select whether rooting for Away or Home competitor
+function selectPickerCompetitor(role) {
+  selectedPickerRole = role;
+  if (!selectedTickerGame) return;
+
+  const competitor = role === 'away' ? selectedTickerGame.awayTeam : selectedTickerGame.homeTeam;
+  const cardAway = document.getElementById('picker-card-away');
+  const cardHome = document.getElementById('picker-card-home');
+
+  if (cardAway && cardHome) {
+    if (role === 'away') {
+      cardAway.classList.add('selected');
+      cardHome.classList.remove('selected');
+    } else {
+      cardHome.classList.add('selected');
+      cardAway.classList.remove('selected');
+    }
+  }
+
+  // Load competitor's official ESPN colors
+  const primaryHex = competitor?.color || (role === 'away' ? '#002244' : '#CC0000');
+  const secondaryHex = competitor?.alternateColor || '#FFFFFF';
+  const accentHex = '#000000';
+
+  setPickerColor('primary', primaryHex);
+  setPickerColor('secondary', secondaryHex);
+  setPickerColor('accent', accentHex);
+
+  // Update button label
+  const armBtn = document.getElementById('btn-arm-game-team');
+  if (armBtn) {
+    const teamShort = competitor?.short || competitor?.name || 'Team';
+    armBtn.innerHTML = `<span>⚡ Arm Smart Lights for ${escapeHtml(teamShort)}</span>`;
+  }
+
+  updateMiniFixturesPreview();
+}
+
+// Set a picker color and update inputs & preview
+function setPickerColor(type, hexVal) {
+  if (!hexVal) return;
+  const hex = hexVal.startsWith('#') ? hexVal : `#${hexVal}`;
+  const inputNative = document.getElementById(`picker-color-${type}`);
+  const inputHex = document.getElementById(`picker-hex-${type}`);
+  const dot = document.getElementById(`picker-${type}-dot`);
+
+  if (inputNative) inputNative.value = hex;
+  if (inputHex) inputHex.value = hex.toUpperCase();
+  if (dot) dot.style.backgroundColor = hex;
+
+  updateMiniFixturesPreview();
+}
+
+// Update the 4 mini preview bulbs in the modal
+function updateMiniFixturesPreview() {
+  const primary = document.getElementById('picker-color-primary')?.value || '#CC0000';
+  const secondary = document.getElementById('picker-color-secondary')?.value || '#FFFFFF';
+
+  const f1 = document.querySelector('#picker-fixtures-strip .mini-f1');
+  const f2 = document.querySelector('#picker-fixtures-strip .mini-f2');
+  const f3 = document.querySelector('#picker-fixtures-strip .mini-f3');
+  const f4 = document.querySelector('#picker-fixtures-strip .mini-f4');
+
+  if (f1) { f1.style.background = primary; f1.style.boxShadow = `0 0 16px ${primary}`; }
+  if (f2) { f2.style.background = secondary; f2.style.boxShadow = `0 0 16px ${secondary}`; }
+  if (f3) { f3.style.background = primary; f3.style.boxShadow = `0 0 16px ${primary}`; }
+  if (f4) { f4.style.background = secondary; f4.style.boxShadow = `0 0 16px ${secondary}`; }
+}
+
+// Test 3-Second Strobe in the modal
+function testPickerMiniStrobe() {
+  if (miniStrobeInterval) clearInterval(miniStrobeInterval);
+
+  const primary = document.getElementById('picker-color-primary')?.value || '#CC0000';
+  const secondary = document.getElementById('picker-color-secondary')?.value || '#FFFFFF';
+  const accent = document.getElementById('picker-color-accent')?.value || '#000000';
+  const palette = [primary, secondary, accent, '#FFFFFF'];
+
+  const fixtures = [
+    document.querySelector('#picker-fixtures-strip .mini-f1'),
+    document.querySelector('#picker-fixtures-strip .mini-f2'),
+    document.querySelector('#picker-fixtures-strip .mini-f3'),
+    document.querySelector('#picker-fixtures-strip .mini-f4')
+  ].filter(Boolean);
+
+  let step = 0;
+  miniStrobeInterval = setInterval(() => {
+    step++;
+    fixtures.forEach((f, idx) => {
+      const isEven = (idx + step) % 2 === 0;
+      const color = isEven ? palette[step % palette.length] : palette[(step + 1) % palette.length];
+      f.style.background = color;
+      f.style.boxShadow = `0 0 20px ${color}`;
+    });
+  }, 160);
+
+  setTimeout(() => {
+    if (miniStrobeInterval) {
+      clearInterval(miniStrobeInterval);
+      miniStrobeInterval = null;
+      updateMiniFixturesPreview();
+    }
+  }, 3000);
+}
+
+// Arm the chosen team for smart lights
+async function armSelectedGameTeam() {
+  if (!selectedTickerGame) return;
+
+  const role = selectedPickerRole;
+  const competitor = role === 'away' ? selectedTickerGame.awayTeam : selectedTickerGame.homeTeam;
+  const opponent = role === 'away' ? selectedTickerGame.homeTeam : selectedTickerGame.awayTeam;
+
+  const primaryHex = document.getElementById('picker-color-primary')?.value || competitor.color || '#CC0000';
+  const secondaryHex = document.getElementById('picker-color-secondary')?.value || competitor.alternateColor || '#FFFFFF';
+  const accentHex = document.getElementById('picker-color-accent')?.value || '#000000';
+
+  const primaryRgb = hexToRgbClient(primaryHex);
+  const secondaryRgb = hexToRgbClient(secondaryHex);
+  const accentRgb = hexToRgbClient(accentHex);
+
+  const teamId = competitor.id ? String(competitor.id) : 'custom';
+  const teamKey = `team_${teamId}`;
+  const isHockey = (selectedTickerGame.sport || '').toLowerCase().includes('hockey');
+
+  const dynamicTeam = {
+    id: teamKey,
+    name: competitor.name || 'Custom Team',
+    short: competitor.short || competitor.abbreviation || 'Team',
+    league: selectedTickerGame.league || 'ESPN',
+    sport: selectedTickerGame.sport || 'College Football',
+    espnId: String(competitor.id),
+    sportPath: selectedTickerGame.sportPath || 'football/college-football',
+    primaryColor: primaryHex,
+    secondaryColor: secondaryHex,
+    accentColor: accentHex,
+    ambientRgb: primaryRgb,
+    brightness: 254,
+    logo: competitor.logo || '',
+    celebration: {
+      style: isHockey ? 'siren_strobe' : 'touchdown_burst',
+      colors: [primaryRgb, secondaryRgb, accentRgb, secondaryRgb],
+      durationMs: (state.config?.general?.celebrationDurationSeconds || 20) * 1000,
+      flashIntervalMs: 220,
+      audioKey: isHockey ? 'nhl_goal_horn' : 'wolfpack_touchdown',
+      celebrationTitle: `${(competitor.short || 'TEAM').toUpperCase()} SCORE!`,
+      celebrationTagline: `${(competitor.name || 'TEAM').toUpperCase()} CELEBRATION! 🚨⚡`,
+      soundDescription: 'Team Celebration'
+    },
+    defaultMatch: {
+      opponent: opponent?.name || 'Opponent',
+      opponentShort: opponent?.abbreviation || opponent?.short || 'OPP',
+      opponentLogo: opponent?.logo || '',
+      teamLogo: competitor.logo || '',
+      homeAway: role,
+      scoreTeam: competitor.score || 0,
+      scoreOpponent: opponent?.score || 0,
+      period: selectedTickerGame.period || '1st',
+      clock: selectedTickerGame.clock || '15:00',
+      lastEvent: `Matchup: ${competitor.name} vs ${opponent?.name || 'Opponent'}`,
+      isLive: selectedTickerGame.status === 'LIVE' || selectedTickerGame.gameState === 'in',
+      venue: selectedTickerGame.venue || '',
+      broadcast: selectedTickerGame.broadcast || '',
+      upcomingGames: []
+    }
+  };
+
+  // Register in client state
+  state.teams[teamKey] = dynamicTeam;
+  state.activeTeam = teamKey;
+  state.currentRgb = primaryRgb;
+  state.match = JSON.parse(JSON.stringify(dynamicTeam.defaultMatch));
+
+  try {
+    localStorage.setItem(STORAGE_KEYS.ACTIVE_TEAM, teamKey);
+  } catch (e) {}
+
+  renderTeamSelectDropdown();
+  updateThemeColors();
+  renderScoreboard();
+  closeGamePickerModal();
+
+  // Highlight card in ticker
+  renderTickerCards();
+
+  // If local server, POST to backend to sync Philips Hue hardware lights & ESPN polling
+  const isHttp = window.location.protocol === 'http:' || window.location.protocol === 'https:';
+  if (isHttp && isLocalEnvironment()) {
+    try {
+      const payload = {
+        teamId: competitor.id,
+        teamName: competitor.name,
+        teamShort: competitor.short,
+        abbreviation: competitor.abbreviation,
+        league: selectedTickerGame.league,
+        sport: selectedTickerGame.sport,
+        sportPath: selectedTickerGame.sportPath,
+        primaryColor: primaryHex,
+        secondaryColor: secondaryHex,
+        accentColor: accentHex,
+        logo: competitor.logo,
+        homeAway: role,
+        scoreTeam: competitor.score,
+        scoreOpponent: opponent?.score,
+        period: selectedTickerGame.period,
+        clock: selectedTickerGame.clock,
+        opponent: {
+          name: opponent?.name,
+          short: opponent?.short,
+          abbreviation: opponent?.abbreviation,
+          logo: opponent?.logo
+        }
+      };
+
+      const res = await safeFetchJson('/api/custom-game/arm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+
+      if (res.ok && res.data && res.data.match) {
+        state.match = res.data.match;
+        state.matches[teamKey] = res.data.match;
+        renderScoreboard();
+        updateTeamCardsSchedule();
+      }
+    } catch (netErr) {
+      console.warn('[Arm] Backend notification error:', netErr);
+    }
+  }
+
+  // Toast / notification notice
+  const statusLabel = document.getElementById('status-label');
+  if (statusLabel) {
+    statusLabel.textContent = `⚡ Armed: ${competitor.name} (${primaryHex})`;
+  }
+}
+
+// Event listeners for ticker & picker
+function setupTickerAndPickerListeners() {
+  // Navigation scroll buttons
+  const scrollLeftBtn = document.getElementById('ticker-scroll-left');
+  const scrollRightBtn = document.getElementById('ticker-scroll-right');
+  const trackWrap = document.getElementById('ticker-track-wrap');
+
+  if (scrollLeftBtn && trackWrap) {
+    scrollLeftBtn.addEventListener('click', () => {
+      trackWrap.scrollBy({ left: -320, behavior: 'smooth' });
+    });
+  }
+
+  if (scrollRightBtn && trackWrap) {
+    scrollRightBtn.addEventListener('click', () => {
+      trackWrap.scrollBy({ left: 320, behavior: 'smooth' });
+    });
+  }
+
+  // Refresh scores button
+  const refreshBtn = document.getElementById('ticker-refresh-btn');
+  if (refreshBtn) {
+    refreshBtn.addEventListener('click', () => {
+      fetchTickerGames(true);
+    });
+  }
+
+  // Filter pills
+  const pills = document.querySelectorAll('#ticker-filter-pills .ticker-pill');
+  if (pills) {
+    pills.forEach(pill => {
+      pill.addEventListener('click', () => {
+        pills.forEach(p => p.classList.remove('active'));
+        pill.classList.add('active');
+        currentTickerFilter = pill.getAttribute('data-sport') || 'all';
+        renderTickerCards();
+      });
+    });
+  }
+
+  // Modal Competitor card selection
+  const cardAway = document.getElementById('picker-card-away');
+  const cardHome = document.getElementById('picker-card-home');
+  if (cardAway) {
+    cardAway.addEventListener('click', () => selectPickerCompetitor('away'));
+  }
+  if (cardHome) {
+    cardHome.addEventListener('click', () => selectPickerCompetitor('home'));
+  }
+
+  // Color picker native inputs & hex inputs
+  ['primary', 'secondary', 'accent'].forEach(type => {
+    const nativeInput = document.getElementById(`picker-color-${type}`);
+    const hexInput = document.getElementById(`picker-hex-${type}`);
+    const dot = document.getElementById(`picker-${type}-dot`);
+
+    if (nativeInput) {
+      nativeInput.addEventListener('input', (e) => {
+        const val = e.target.value;
+        if (hexInput) hexInput.value = val.toUpperCase();
+        if (dot) dot.style.backgroundColor = val;
+        updateMiniFixturesPreview();
+      });
+    }
+
+    if (hexInput) {
+      hexInput.addEventListener('input', (e) => {
+        let val = e.target.value.trim();
+        if (val && !val.startsWith('#')) val = `#${val}`;
+        if (/^#[0-9A-Fa-f]{6}$/.test(val)) {
+          if (nativeInput) nativeInput.value = val;
+          if (dot) dot.style.backgroundColor = val;
+          updateMiniFixturesPreview();
+        }
+      });
+    }
+  });
+
+  // Swatch buttons
+  const swatches = document.querySelectorAll('.picker-swatches .swatch-btn');
+  if (swatches) {
+    swatches.forEach(swatch => {
+      swatch.addEventListener('click', (e) => {
+        e.preventDefault();
+        const targetType = swatch.getAttribute('data-target');
+        const color = swatch.getAttribute('data-color');
+        if (targetType && color) {
+          setPickerColor(targetType, color);
+        }
+      });
+    });
+  }
+
+  // Test mini strobe button
+  const testStrobeBtn = document.getElementById('btn-picker-test-strobe');
+  if (testStrobeBtn) {
+    testStrobeBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      testPickerMiniStrobe();
+    });
+  }
+
+  // Arm team button
+  const armBtn = document.getElementById('btn-arm-game-team');
+  if (armBtn) {
+    armBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      armSelectedGameTeam();
+    });
+  }
+}
+
+// Make functions accessible to HTML buttons
+window.openGamePickerModal = openGamePickerModal;
+window.closeGamePickerModal = closeGamePickerModal;
+window.selectPickerCompetitor = selectPickerCompetitor;
+window.testPickerMiniStrobe = testPickerMiniStrobe;
+window.armSelectedGameTeam = armSelectedGameTeam;
+
 // Fetch Initial Teams Data
 async function loadTeams() {
   const isHttp = window.location.protocol === 'http:' || window.location.protocol === 'https:';
-  if (!isHttp || !isLocalEnvironment()) return;
+  if (!isHttp || !isLocalEnvironment()) {
+    renderTeamSelectDropdown();
+    return;
+  }
 
   try {
     const res = await safeFetchJson('/api/teams');
     if (res.ok && res.data && res.data.teams) {
       state.teams = res.data.teams;
+      renderTeamSelectDropdown();
       updateThemeColors();
       renderScoreboard();
+    } else {
+      renderTeamSelectDropdown();
     }
   } catch (err) {
-    // Keep client-side fallback
+    renderTeamSelectDropdown();
   }
 }
 
@@ -3640,6 +4371,8 @@ function initApp() {
     elements.soundLabel.textContent = state.sound.enabled ? 'Sound ON' : 'Sound MUTED';
   }
   setupEventListeners();
+  setupTickerAndPickerListeners();
+  renderTeamSelectDropdown();
   updateThemeColors();
   renderScoreboard();
   highlightActiveTeamCard(state.activeTeam);
@@ -3650,6 +4383,7 @@ function initApp() {
   syncServerConfig();
   initSse();
   fetchLiveSports(false);
+  fetchTickerGames(false);
 
   // Auto-load Hue rooms if bridge is configured
   setTimeout(() => {
@@ -3658,9 +4392,10 @@ function initApp() {
     }
   }, 800);
 
-  // Background auto-refresh of live sports every 30 seconds
+  // Background auto-refresh of live sports & ticker every 30 seconds
   setInterval(() => {
     fetchLiveSports(false);
+    fetchTickerGames(false);
   }, 30000);
 
   // Initialize Tennessee Rocky Top YouTube Audio Engine

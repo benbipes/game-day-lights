@@ -29,6 +29,37 @@
     </div>
   </div>
 
+  <!-- Top Live ESPN Score Ticker Strip -->
+  <div id="espn-ticker-container" class="espn-ticker-container" aria-label="ESPN Live Score Ticker">
+    <div class="ticker-header-bar">
+      <div class="ticker-brand">
+        <span class="ticker-live-dot pulsing"></span>
+        <span class="ticker-brand-text">ESPN SCORES</span>
+      </div>
+      <div class="ticker-filter-pills" id="ticker-filter-pills">
+        <button type="button" class="ticker-pill active" data-sport="all">All Games</button>
+        <button type="button" class="ticker-pill" data-sport="live">● Live</button>
+        <button type="button" class="ticker-pill" data-sport="ncaaf">NCAAF</button>
+        <button type="button" class="ticker-pill" data-sport="nfl">NFL</button>
+        <button type="button" class="ticker-pill" data-sport="nhl">NHL</button>
+        <button type="button" class="ticker-pill" data-sport="mlb">MLB</button>
+      </div>
+      <div class="ticker-nav-controls">
+        <span id="ticker-count-label" class="ticker-count-label">Loading games...</span>
+        <button type="button" id="ticker-scroll-left" class="ticker-nav-btn" title="Scroll left" aria-label="Scroll left">‹</button>
+        <button type="button" id="ticker-scroll-right" class="ticker-nav-btn" title="Scroll right" aria-label="Scroll right">›</button>
+        <button type="button" id="ticker-refresh-btn" class="ticker-nav-btn ticker-refresh" title="Refresh Live Scores" aria-label="Refresh scores">🔄</button>
+      </div>
+    </div>
+    <div class="ticker-track-wrap" id="ticker-track-wrap">
+      <div class="ticker-track" id="ticker-track">
+        <div class="ticker-placeholder" style="color: #64748b; font-size: 0.75rem; padding: 0.5rem 1rem;">
+          Fetching live ESPN scores...
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- App Container (Constrained Width matching mockup proportions) -->
   <div class="app-layout">
     <!-- Header: Mockup Brand & Controls -->
@@ -823,6 +854,154 @@
             </div>
           </div>
         </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Dialog: Select Game, Rooting Team & Custom Scoring Colors -->
+  <div id="game-picker-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-picker-title">
+    <div class="modal-container game-picker-modal-container">
+      <div class="modal-header">
+        <div class="modal-title-group">
+          <div class="modal-badge-icon">⚡</div>
+          <div>
+            <h2 id="modal-picker-title" class="modal-title">Select Team & Scoring Colors</h2>
+            <p class="modal-subtitle">Pick the team you are rooting for in this matchup and customize their celebration lights.</p>
+          </div>
+        </div>
+        <button id="btn-close-picker-modal" class="modal-close-button" aria-label="Close Modal" onclick="closeGamePickerModal()">✕</button>
+      </div>
+
+      <div class="modal-content-body picker-modal-body">
+        <!-- Matchup Banner Summary -->
+        <div class="picker-matchup-summary" id="picker-matchup-summary">
+          <div class="summary-league-badge" id="picker-summary-league">NCAAF</div>
+          <div class="summary-matchup-title" id="picker-summary-title">Wake Forest vs NC State</div>
+          <div class="summary-status-pill" id="picker-summary-status">● LIVE 2nd 4:37</div>
+          <div class="summary-details-meta" id="picker-summary-meta">Carter-Finley Stadium • CW</div>
+        </div>
+
+        <!-- Section: Select Favorite Team (The 2 Competitors) -->
+        <div class="picker-section-label">
+          <span>1. SELECT THE TEAM YOU ARE ROOTING FOR</span>
+          <span class="picker-hint-text">Your smart lights will celebrate whenever this team scores</span>
+        </div>
+
+        <div class="picker-competitors-grid" id="picker-competitors-grid">
+          <!-- Away Team Card -->
+          <div class="picker-team-card" id="picker-card-away" data-role="away">
+            <div class="picker-selected-tag"><span class="check-icon">✓</span> ROOTING FOR THIS TEAM</div>
+            <div class="picker-card-top">
+              <img src="" alt="" class="picker-team-logo" id="picker-logo-away">
+              <div class="picker-team-info">
+                <span class="picker-role-badge">AWAY</span>
+                <h3 class="picker-team-name" id="picker-name-away">Away Team</h3>
+                <span class="picker-team-abbr" id="picker-abbr-away">AWY</span>
+              </div>
+              <div class="picker-score-box" id="picker-score-away">0</div>
+            </div>
+          </div>
+
+          <!-- VS Divider -->
+          <div class="picker-vs-badge">VS</div>
+
+          <!-- Home Team Card -->
+          <div class="picker-team-card selected" id="picker-card-home" data-role="home">
+            <div class="picker-selected-tag"><span class="check-icon">✓</span> ROOTING FOR THIS TEAM</div>
+            <div class="picker-card-top">
+              <img src="" alt="" class="picker-team-logo" id="picker-logo-home">
+              <div class="picker-team-info">
+                <span class="picker-role-badge">HOME</span>
+                <h3 class="picker-team-name" id="picker-name-home">Home Team</h3>
+                <span class="picker-team-abbr" id="picker-abbr-home">HME</span>
+              </div>
+              <div class="picker-score-box" id="picker-score-home">0</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Section: Custom Scoring Light Colors -->
+        <div class="picker-section-label" style="margin-top: 0.5rem;">
+          <span>2. CUSTOMIZE TEAM SCORING COLORS & CELEBRATION EFFECTS</span>
+          <span class="picker-hint-text">Pre-loaded with official ESPN team colors — customize as desired</span>
+        </div>
+
+        <div class="picker-colors-panel">
+          <div class="picker-color-group">
+            <label for="picker-color-primary">
+              <span class="color-dot" id="picker-primary-dot" style="background:#CC0000;"></span>
+              <strong>Primary Color</strong> (Ambient Wash & Base)
+            </label>
+            <div class="picker-color-input-row">
+              <input type="color" id="picker-color-primary" value="#CC0000" class="color-picker-native">
+              <input type="text" id="picker-hex-primary" value="#CC0000" maxlength="7" class="color-picker-hex">
+              <div class="picker-swatches">
+                <button type="button" class="swatch-btn" data-target="primary" data-color="#CC0000" style="background:#CC0000;" title="Red"></button>
+                <button type="button" class="swatch-btn" data-target="primary" data-color="#9E7E38" style="background:#9E7E38;" title="Gold"></button>
+                <button type="button" class="swatch-btn" data-target="primary" data-color="#FF8200" style="background:#FF8200;" title="Orange"></button>
+                <button type="button" class="swatch-btn" data-target="primary" data-color="#002244" style="background:#002244;" title="Navy"></button>
+                <button type="button" class="swatch-btn" data-target="primary" data-color="#4F2683" style="background:#4F2683;" title="Purple"></button>
+              </div>
+            </div>
+          </div>
+
+          <div class="picker-color-group">
+            <label for="picker-color-secondary">
+              <span class="color-dot" id="picker-secondary-dot" style="background:#FFFFFF;"></span>
+              <strong>Secondary Color</strong> (Alternating Strobe)
+            </label>
+            <div class="picker-color-input-row">
+              <input type="color" id="picker-color-secondary" value="#FFFFFF" class="color-picker-native">
+              <input type="text" id="picker-hex-secondary" value="#FFFFFF" maxlength="7" class="color-picker-hex">
+              <div class="picker-swatches">
+                <button type="button" class="swatch-btn" data-target="secondary" data-color="#FFFFFF" style="background:#FFFFFF;" title="White"></button>
+                <button type="button" class="swatch-btn" data-target="secondary" data-color="#000000" style="background:#000000; border: 1px solid #444;" title="Black"></button>
+                <button type="button" class="swatch-btn" data-target="secondary" data-color="#FFB81C" style="background:#FFB81C;" title="Athletic Gold"></button>
+                <button type="button" class="swatch-btn" data-target="secondary" data-color="#A2AAAD" style="background:#A2AAAD;" title="Silver"></button>
+              </div>
+            </div>
+          </div>
+
+          <div class="picker-color-group">
+            <label for="picker-color-accent">
+              <span class="color-dot" id="picker-accent-dot" style="background:#000000;"></span>
+              <strong>Accent Color</strong> (3rd Flash & Burst)
+            </label>
+            <div class="picker-color-input-row">
+              <input type="color" id="picker-color-accent" value="#000000" class="color-picker-native">
+              <input type="text" id="picker-hex-accent" value="#000000" maxlength="7" class="color-picker-hex">
+              <div class="picker-swatches">
+                <button type="button" class="swatch-btn" data-target="accent" data-color="#000000" style="background:#000000; border: 1px solid #444;" title="Black"></button>
+                <button type="button" class="swatch-btn" data-target="accent" data-color="#FFFFFF" style="background:#FFFFFF;" title="White"></button>
+                <button type="button" class="swatch-btn" data-target="accent" data-color="#FFD100" style="background:#FFD100;" title="Yellow"></button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Live Strobe Simulation Fixtures -->
+        <div class="picker-preview-box">
+          <div class="preview-box-header">
+            <span>🚨 Live Celebration Strobe Preview</span>
+            <button type="button" id="btn-picker-test-strobe" class="btn btn-xs btn-outline">▶ Test 3-Sec Strobe</button>
+          </div>
+          <div class="preview-fixtures-strip" id="picker-fixtures-strip">
+            <div class="mini-fixture mini-f1" style="background: #CC0000; box-shadow: 0 0 16px #CC0000;"><span>Bulb 1</span></div>
+            <div class="mini-fixture mini-f2" style="background: #FFFFFF; box-shadow: 0 0 16px #FFFFFF;"><span>Bulb 2</span></div>
+            <div class="mini-fixture mini-f3" style="background: #CC0000; box-shadow: 0 0 16px #CC0000;"><span>Bulb 3</span></div>
+            <div class="mini-fixture mini-f4" style="background: #FFFFFF; box-shadow: 0 0 16px #FFFFFF;"><span>Bulb 4</span></div>
+          </div>
+        </div>
+
+        <!-- Modal Actions -->
+        <div class="modal-form-actions picker-actions">
+          <button type="button" id="btn-arm-game-team" class="btn btn-primary btn-lg">
+            <span>⚡ Arm Smart Lights for Home Team</span>
+          </button>
+          <button type="button" class="btn btn-secondary" onclick="closeGamePickerModal()">
+            <span>Cancel</span>
+          </button>
+        </div>
       </div>
     </div>
   </div>
