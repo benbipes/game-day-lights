@@ -1447,6 +1447,7 @@ function calculateVisualizerFixtureColors({ effect = 'alternating', palette = []
         assignments[id] = palette[(idx + step) % len];
       });
       break;
+    }
     case 'pulse': {
       const isBurst = step % 4 === 2;
       const isAllWhiteBurst = step % 8 === 6;
