@@ -70,20 +70,56 @@ export function calculateStrobeColors({
       break;
     }
     case 'pulse': {
-      // High-intensity pulse: even steps flash primary/secondary, odd steps flash accent/contrast
-      const isPulseBurst = step % 2 === 0;
+      // High-intensity stadium pulse & strobe:
+      // Alternates opposite team colors between odd and even bulbs every step,
+      // punctuated by full-room team color explosions and blinding white flashes!
+      const isBurst = step % 4 === 2;
+      const isAllWhiteBurst = step % 8 === 6;
+
       bulbIds.forEach((id, idx) => {
-        const baseColorIdx = (idx % 2 === 0) ? 0 : Math.min(1, paletteLen - 1);
-        const altColorIdx = (idx % 2 === 0) ? Math.min(2, paletteLen - 1) : Math.min(3, paletteLen - 1);
-        assignments[id] = isPulseBurst ? palette[baseColorIdx] : palette[altColorIdx];
+        if (isAllWhiteBurst) {
+          assignments[id] = [255, 255, 255]; // Blinding all-white touchdown explosion!
+        } else if (isBurst) {
+          assignments[id] = palette[0]; // Full-room team color blast!
+        } else {
+          // Rapid-fire alternating color swap
+          const isEvenBulb = idx % 2 === 0;
+          const isEvenStep = step % 2 === 0;
+          const color1 = palette[0];
+          const color2 = palette.length > 1 ? palette[1] : [255, 255, 255];
+          assignments[id] = (isEvenBulb === isEvenStep) ? color1 : color2;
+        }
       });
+      break;
+    }
+    case 'crazy':
+    case 'strobe': {
+      // Maximum energy touchdown strobe:
+      // Rapid color inversions, blinding all-white flashes, and dynamic bursts
+      const phase = step % 6;
+      if (phase === 0) {
+        // Full room blinding white flash
+        bulbIds.forEach(id => { assignments[id] = [255, 255, 255]; });
+      } else if (phase === 3) {
+        // Full room team color blast
+        bulbIds.forEach(id => { assignments[id] = palette[0]; });
+      } else {
+        // Rapid alternating color swap
+        const isOddPhase = phase % 2 === 1;
+        bulbIds.forEach((id, idx) => {
+          const isEvenBulb = idx % 2 === 0;
+          assignments[id] = (isEvenBulb === isOddPhase)
+            ? palette[0]
+            : (palette.length > 1 ? palette[1] : [255, 255, 255]);
+        });
+      }
       break;
     }
     case 'alternating':
     default: {
       // Alternating dual-tone: Odd and even bulbs alternate team colors and swap each step
       const colorA = palette[0];
-      const colorB = palette.length > 1 ? palette[1] : palette[0];
+      const colorB = palette.length > 1 ? palette[1] : [255, 255, 255];
       const isEvenStep = step % 2 === 0;
       bulbIds.forEach((id, idx) => {
         const isEvenBulb = idx % 2 === 0;
@@ -419,7 +455,7 @@ export class LightService {
     }
   }
 
-  async dispatchHueBulbs(cleanIp, username, bulbAssignments, transitiontime = 2) {
+  async dispatchHueBulbs(cleanIp, username, bulbAssignments, transitiontime = 0) {
     const entries = Object.entries(bulbAssignments);
     if (entries.length === 0) return [];
 
@@ -785,6 +821,8 @@ export class LightService {
             ? snapshot.lights
             : (this.knownRoomBulbs[tid] || []);
 
+          if (isGroup && bulbIds.length === 0) continue;
+
           if (perBulb && isGroup && bulbIds.length > 1) {
             // Multi-bulb strobe effect across all bulbs in this room
             const assignments = calculateStrobeColors({
@@ -796,22 +834,23 @@ export class LightService {
             });
             Object.assign(allBulbAssignments, assignments);
           } else {
-            // Room group action: dispatches to /groups/${tid}/action so EVERY light in the room flashes together
-            const nextRgb = celebrationColors[hardwareStep % celebrationColors.length];
+            // Room group action or single bulb: instant snap strobe between team colors
+            const isWhitePhase = hardwareStep % 2 === 1;
+            const nextRgb = isWhitePhase ? (celebrationColors[1] || [255, 255, 255]) : celebrationColors[0];
             const xy = rgbToXy(nextRgb[0], nextRgb[1], nextRgb[2]);
             await this.dispatchSingleHueTarget(cleanIp, hue.username, isGroup ? 'group' : 'light', tid, {
               on: true,
               xy,
               bri: 254,
               alert: 'none',
-              transitiontime: 2
+              transitiontime: 0
             });
           }
         }
 
         if (Object.keys(allBulbAssignments).length > 0) {
           lastHardwareAssignments = allBulbAssignments;
-          await this.dispatchHueBulbs(cleanIp, hue.username, allBulbAssignments, 2);
+          await this.dispatchHueBulbs(cleanIp, hue.username, allBulbAssignments, 0);
         }
         hardwareStep++;
       } finally {
@@ -822,11 +861,11 @@ export class LightService {
     // 2. DISPATCH FIRST COLOR FLASH TO HARDWARE IMMEDIATELY
     dispatchHardwareStrobeStep();
 
-    // 3. HARDWARE MULTI-COLOR STROBE LOOP (1000ms cadence strictly adheres to Philips Hue Zigbee broadcast limit)
-    // Stops 800ms before durationMs so the Zigbee radio is completely clear for the restore command!
-    const hardwareCadenceMs = 1000;
+    // 3. HARDWARE MULTI-COLOR STROBE LOOP (320ms rapid-fire stadium strobe)
+    // Stops 600ms before durationMs so the Zigbee radio is completely clear for the restore command!
+    const hardwareCadenceMs = 320;
     this.activeHardwareStrobeInterval = setInterval(() => {
-      if (Date.now() >= celebrationEndTime - 800) {
+      if (Date.now() >= celebrationEndTime - 600) {
         if (this.activeHardwareStrobeInterval) {
           clearInterval(this.activeHardwareStrobeInterval);
           this.activeHardwareStrobeInterval = null;

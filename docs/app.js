@@ -1447,20 +1447,46 @@ function calculateVisualizerFixtureColors({ effect = 'alternating', palette = []
         assignments[id] = palette[(idx + step) % len];
       });
       break;
-    }
     case 'pulse': {
-      const isBurst = step % 2 === 0;
+      const isBurst = step % 4 === 2;
+      const isAllWhiteBurst = step % 8 === 6;
       fixtures.forEach((id, idx) => {
-        const c1 = palette[idx % 2 === 0 ? 0 : Math.min(1, len - 1)];
-        const c2 = palette[idx % 2 === 0 ? Math.min(2, len - 1) : Math.min(3, len - 1)];
-        assignments[id] = isBurst ? c1 : c2;
+        if (isAllWhiteBurst) {
+          assignments[id] = [255, 255, 255];
+        } else if (isBurst) {
+          assignments[id] = palette[0];
+        } else {
+          const isEvenBulb = idx % 2 === 0;
+          const isEvenStep = step % 2 === 0;
+          const color1 = palette[0];
+          const color2 = palette.length > 1 ? palette[1] : [255, 255, 255];
+          assignments[id] = (isEvenBulb === isEvenStep) ? color1 : color2;
+        }
       });
+      break;
+    }
+    case 'crazy':
+    case 'strobe': {
+      const phase = step % 6;
+      if (phase === 0) {
+        fixtures.forEach(id => { assignments[id] = [255, 255, 255]; });
+      } else if (phase === 3) {
+        fixtures.forEach(id => { assignments[id] = palette[0]; });
+      } else {
+        const isOddPhase = phase % 2 === 1;
+        fixtures.forEach((id, idx) => {
+          const isEvenBulb = idx % 2 === 0;
+          assignments[id] = (isEvenBulb === isOddPhase)
+            ? palette[0]
+            : (palette.length > 1 ? palette[1] : [255, 255, 255]);
+        });
+      }
       break;
     }
     case 'alternating':
     default: {
       const colorA = palette[0];
-      const colorB = palette.length > 1 ? palette[1] : palette[0];
+      const colorB = palette.length > 1 ? palette[1] : [255, 255, 255];
       const isEvenStep = step % 2 === 0;
       fixtures.forEach((id, idx) => {
         assignments[id] = ((idx % 2 === 0) === isEvenStep) ? colorA : colorB;
