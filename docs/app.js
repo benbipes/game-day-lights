@@ -684,11 +684,35 @@ class SoundSynthesizer {
     }
   }
 
+  // 6. Generic Football / Stadium Touchdown Horn & Fanfare
+  playTouchdownHorn() {
+    if (!this.enabled) return;
+    this.stopAll();
+    this.init();
+    if (!this.ctx) return;
+
+    const now = this.ctx.currentTime;
+    [0, 0.35, 0.70].forEach((offset) => {
+      this.playBrassNote(220, now + offset, 0.22, 0.25);
+      this.playBrassNote(277.18, now + offset, 0.22, 0.25);
+      this.playBrassNote(329.63, now + offset, 0.22, 0.25);
+      this.playBassDrum(now + offset, 110, 36, 0.35, 0.3);
+    });
+
+    const finaleTime = now + 1.1;
+    this.playBrassNote(440, finaleTime, 2.2, 0.3);
+    this.playBrassNote(554.37, finaleTime, 2.2, 0.28);
+    this.playBrassNote(659.25, finaleTime, 2.2, 0.28);
+    this.playBassDrum(finaleTime, 120, 32, 0.8, 0.4);
+    this.playSnare(finaleTime + 0.1, 0.4, 0.2);
+  }
+
   playByAudioKey(key) {
     if (key === 'nhl_goal_horn' || key === 'canes_goal') this.playNhlGoalHorn();
     else if (key === 'gjallarhorn') this.playGjallarhorn();
     else if (key === 'wolfpack_touchdown') this.playWolfpackTouchdown();
     else if (key === 'rocky_top') this.playRockyTop();
+    else if (key === 'football_touchdown' || key === 'touchdown_horn') this.playTouchdownHorn();
     else this.playNhlGoalHorn();
   }
 }
@@ -3624,7 +3648,7 @@ function renderTickerCards() {
           ${isArmed ? '<span class="ticker-arm-badge">ARMED ⚡</span>' : ''}
         </div>
 
-        <div class="ticker-team-row">
+        <div class="ticker-team-row ticker-competitor away" data-select-role="away">
           <div class="ticker-team-left">
             ${game.awayTeam?.logo
               ? `<img src="${escapeHtml(game.awayTeam.logo)}" alt="" class="ticker-team-logo" onerror="this.style.display='none'">`
@@ -3634,7 +3658,7 @@ function renderTickerCards() {
           <span class="ticker-team-score ${awayWinning ? 'winning' : ''}">${isLive || isFinal ? awayScore : ''}</span>
         </div>
 
-        <div class="ticker-team-row">
+        <div class="ticker-team-row ticker-competitor home" data-select-role="home">
           <div class="ticker-team-left">
             ${game.homeTeam?.logo
               ? `<img src="${escapeHtml(game.homeTeam.logo)}" alt="" class="ticker-team-logo" onerror="this.style.display='none'">`
@@ -3654,18 +3678,20 @@ function renderTickerCards() {
 
   // Attach card click handlers
   track.querySelectorAll('.ticker-game-card').forEach(card => {
-    card.addEventListener('click', () => {
+    card.addEventListener('click', (e) => {
       const gameId = card.getAttribute('data-game-id');
       const found = tickerGamesList.find(g => String(g.id) === String(gameId));
-      if (found) {
-        openGamePickerModal(found);
-      }
+      if (!found) return;
+
+      const competitorEl = e.target.closest('[data-select-role]');
+      const clickedRole = competitorEl ? competitorEl.getAttribute('data-select-role') : null;
+      openGamePickerModal(found, clickedRole);
     });
   });
 }
 
 // Open the Game & Team Picker Modal
-function openGamePickerModal(game) {
+function openGamePickerModal(game, preferredRole = null) {
   selectedTickerGame = game;
   const modal = document.getElementById('game-picker-modal');
   if (!modal) return;
@@ -3721,13 +3747,22 @@ function openGamePickerModal(game) {
   if (homeAbbr) homeAbbr.textContent = game.homeTeam?.abbreviation || game.homeTeam?.short || 'HME';
   if (homeScore) homeScore.textContent = isLive || isFinal ? String(game.homeTeam?.score ?? 0) : '-';
 
-  // Default selection: if current active team is Away, pick Away; else Home
-  const activeEspnId = String(state.teams[state.activeTeam]?.espnId || '');
-  if (activeEspnId && String(game.awayTeam?.id) === activeEspnId) {
-    selectPickerCompetitor('away');
+  // Selection priority:
+  // 1. Explicitly clicked role from ticker ('home' or 'away')
+  // 2. Active team match (if user already had that team armed)
+  // 3. Default to home team
+  let roleToSelect = 'home';
+  if (preferredRole === 'away' || preferredRole === 'home') {
+    roleToSelect = preferredRole;
   } else {
-    selectPickerCompetitor('home');
+    const activeEspnId = String(state.teams[state.activeTeam]?.espnId || '');
+    if (activeEspnId && String(game.awayTeam?.id) === activeEspnId) {
+      roleToSelect = 'away';
+    } else {
+      roleToSelect = 'home';
+    }
   }
+  selectPickerCompetitor(roleToSelect);
 
   modal.classList.remove('hidden');
   document.body.style.overflow = 'hidden';
@@ -3735,7 +3770,8 @@ function openGamePickerModal(game) {
 
 function closeGamePickerModal() {
   const modal = document.getElementById('game-picker-modal');
-  if (modal) modal.classList.add('hidden');
+  if (!modal) return;
+  modal.classList.add('hidden');
   document.body.style.overflow = '';
   if (miniStrobeInterval) {
     clearInterval(miniStrobeInterval);
@@ -3762,10 +3798,41 @@ function selectPickerCompetitor(role) {
     }
   }
 
-  // Load competitor's official ESPN colors
-  const primaryHex = competitor?.color || (role === 'away' ? '#002244' : '#CC0000');
-  const secondaryHex = competitor?.alternateColor || '#FFFFFF';
-  const accentHex = '#000000';
+  // Canonical presets & official team colors
+  const rawId = String(competitor?.id || '').trim();
+  const rawName = String(competitor?.name || '').toLowerCase();
+  const isWolfpack = rawId === '152' || rawName.includes('wolfpack');
+  const isCanes = rawId === '7' || rawName.includes('hurricanes');
+  const isVikings = rawId === '16' || rawName.includes('vikings');
+  const isVols = rawId === '2633' || rawName.includes('volunteers');
+  const isWake = rawId === '154' || rawName.includes('wake forest');
+
+  let primaryHex, secondaryHex, accentHex;
+  if (isWolfpack) {
+    primaryHex = '#CC0000';
+    secondaryHex = '#FFFFFF';
+    accentHex = '#000000';
+  } else if (isCanes) {
+    primaryHex = '#C8102E';
+    secondaryHex = '#000000';
+    accentHex = '#FFFFFF';
+  } else if (isVikings) {
+    primaryHex = '#4F2683';
+    secondaryHex = '#FFC62F';
+    accentHex = '#FFFFFF';
+  } else if (isVols) {
+    primaryHex = '#FF8200';
+    secondaryHex = '#FFFFFF';
+    accentHex = '#000000';
+  } else if (isWake) {
+    primaryHex = '#9E7E38';
+    secondaryHex = '#000000';
+    accentHex = '#FFFFFF';
+  } else {
+    primaryHex = competitor?.color || (role === 'away' ? '#002244' : '#CC0000');
+    secondaryHex = competitor?.alternateColor || '#FFFFFF';
+    accentHex = '#FFFFFF';
+  }
 
   setPickerColor('primary', primaryHex);
   setPickerColor('secondary', secondaryHex);
@@ -3888,13 +3955,46 @@ async function armSelectedGameTeam() {
 
   const baseTeam = state.teams[teamKey] || {};
 
-  const celebrationTitle = isFootball
-    ? `${(competitor.short || competitor.name || baseTeam.short || 'TEAM').toUpperCase()} TOUCHDOWN!`
-    : (isHockey
-      ? `${(competitor.short || competitor.name || baseTeam.short || 'TEAM').toUpperCase()} GOAL!`
-      : (isBaseball
-        ? `${(competitor.short || competitor.name || baseTeam.short || 'TEAM').toUpperCase()} HOME RUN!`
-        : `${(competitor.short || competitor.name || baseTeam.short || 'TEAM').toUpperCase()} SCORE!`));
+  let celebrationColors;
+  if (teamKey === 'wolfpack') {
+    celebrationColors = [
+      [204, 0, 0],
+      [255, 255, 255],
+      [255, 30, 30],
+      [255, 255, 255]
+    ];
+  } else if (teamKey === 'canes') {
+    celebrationColors = [
+      [255, 0, 0],
+      [255, 255, 255],
+      [200, 16, 46],
+      [150, 0, 0]
+    ];
+  } else if (teamKey === 'vikings') {
+    celebrationColors = [
+      [79, 38, 131],
+      [255, 198, 47],
+      [125, 60, 205],
+      [255, 225, 90]
+    ];
+  } else if (teamKey === 'vols') {
+    celebrationColors = [
+      [255, 130, 0],
+      [255, 255, 255],
+      [255, 165, 0],
+      [255, 255, 255]
+    ];
+  } else {
+    const isDark = (rgb) => !rgb || (rgb[0] < 35 && rgb[1] < 35 && rgb[2] < 35);
+    const safeSecondary = isDark(secondaryRgb) ? [255, 255, 255] : secondaryRgb;
+    const safeAccent = isDark(accentRgb) ? [255, 255, 255] : accentRgb;
+    celebrationColors = [
+      primaryRgb,
+      safeSecondary,
+      safeAccent,
+      safeSecondary
+    ];
+  }
 
   const audioKey = isHockey
     ? 'nhl_goal_horn'
@@ -3904,7 +4004,25 @@ async function armSelectedGameTeam() {
         ? 'rocky_top'
         : (teamKey === 'vikings'
           ? 'gjallarhorn'
-          : (isFootball ? 'wolfpack_touchdown' : 'nhl_goal_horn'))));
+          : (isFootball ? 'football_touchdown' : 'nhl_goal_horn'))));
+
+  const celebrationTitle = teamKey === 'wolfpack'
+    ? 'TOUCHDOWN WOLFPACK!'
+    : (isFootball
+      ? `${(competitor.short || competitor.name || baseTeam.short || 'TEAM').toUpperCase()} TOUCHDOWN!`
+      : (isHockey
+        ? `${(competitor.short || competitor.name || baseTeam.short || 'TEAM').toUpperCase()} GOAL!`
+        : (isBaseball
+          ? `${(competitor.short || competitor.name || baseTeam.short || 'TEAM').toUpperCase()} HOME RUN!`
+          : `${(competitor.short || competitor.name || baseTeam.short || 'TEAM').toUpperCase()} SCORE!`)));
+
+  const celebrationTagline = teamKey === 'wolfpack'
+    ? 'CARTER-FINLEY STADIUM ERUPTS! 🐺 (NC State Fight Song from 0:12)'
+    : `${(competitor.name || baseTeam.name || 'TEAM').toUpperCase()} CELEBRATION! 🚨⚡`;
+
+  const soundDescription = teamKey === 'wolfpack'
+    ? 'NC State Fight Song performance (audio from 0:12)'
+    : (baseTeam.celebration?.soundDescription || (isFootball ? 'Touchdown Celebration Horn' : 'Goal Horn'));
 
   const celebrationStyle = isHockey ? 'siren_strobe' : 'touchdown_burst';
 
@@ -3926,13 +4044,13 @@ async function armSelectedGameTeam() {
     logo: competitor.logo || baseTeam.logo || '',
     celebration: {
       style: celebrationStyle,
-      colors: [primaryRgb, secondaryRgb, accentRgb, secondaryRgb],
+      colors: celebrationColors,
       durationMs: (state.config?.general?.celebrationDurationSeconds || 20) * 1000,
       flashIntervalMs: 220,
       audioKey: audioKey,
       celebrationTitle: celebrationTitle,
-      celebrationTagline: `${(competitor.name || baseTeam.name || 'TEAM').toUpperCase()} CELEBRATION! 🚨⚡`,
-      soundDescription: baseTeam.celebration?.soundDescription || (isFootball ? 'Touchdown Celebration Horn' : 'Goal Horn')
+      celebrationTagline: celebrationTagline,
+      soundDescription: soundDescription
     },
     defaultMatch: {
       opponent: opponent?.name || 'Opponent',

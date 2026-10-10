@@ -21,7 +21,22 @@ const vikingsXy = rgbToXy(79, 38, 131);
 assert.ok(vikingsXy[0] > 0.1 && vikingsXy[1] < 0.2, 'Vikings Purple converts to valid Hue XY');
 const volsXy = rgbToXy(255, 130, 0);
 assert.ok(volsXy[0] > 0.55 && volsXy[1] > 0.35, 'Tennessee Orange converts to valid Hue XY');
-console.log('  ✅ Teams and Hue XY color conversions validated');
+
+// Verify Black / Zero RGB conversion does not produce NaN
+const blackXy = rgbToXy(0, 0, 0);
+assert.ok(!isNaN(blackXy[0]) && !isNaN(blackXy[1]), 'Black RGB converts to valid numbers without NaN');
+assert.strictEqual(blackXy[0], 0.3127, 'Black RGB defaults to D65 white x-coordinate');
+assert.strictEqual(blackXy[1], 0.329, 'Black RGB defaults to D65 white y-coordinate');
+
+// Verify Wolfpack canonical celebration colors and audio key
+assert.strictEqual(TEAMS.wolfpack.celebration.audioKey, 'wolfpack_touchdown', 'Wolfpack has official fight song celebration audio');
+assert.deepStrictEqual(TEAMS.wolfpack.celebration.colors, [
+  [204, 0, 0],
+  [255, 255, 255],
+  [255, 30, 30],
+  [255, 255, 255]
+], 'Wolfpack celebration colors are Red and White burst without black');
+console.log('  ✅ Teams, Black [0,0,0] guard, and Hue XY color conversions validated');
 
 // Test 2: LightService Ambient & Celebration State Management
 console.log('▶ Test 2: LightService Ambient & Celebration Orchestration');

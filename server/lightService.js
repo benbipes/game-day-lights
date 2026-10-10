@@ -6,9 +6,9 @@ process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 
 // RGB to Hue CIE 1931 XY converter
 export function rgbToXy(red, green, blue) {
-  let r = red / 255;
-  let g = green / 255;
-  let b = blue / 255;
+  let r = Math.max(0, Math.min(255, red || 0)) / 255;
+  let g = Math.max(0, Math.min(255, green || 0)) / 255;
+  let b = Math.max(0, Math.min(255, blue || 0)) / 255;
 
   r = r > 0.04045 ? Math.pow((r + 0.055) / (1.0 + 0.055), 2.4) : r / 12.92;
   g = g > 0.04045 ? Math.pow((g + 0.055) / (1.0 + 0.055), 2.4) : g / 12.92;
@@ -19,7 +19,15 @@ export function rgbToXy(red, green, blue) {
   const Z = r * 0.000088 + g * 0.072310 + b * 0.986039;
 
   const sum = X + Y + Z;
-  return [parseFloat((X / sum).toFixed(4)), parseFloat((Y / sum).toFixed(4))];
+  if (!sum || isNaN(sum) || sum === 0) {
+    return [0.3127, 0.3290]; // Standard CIE 1931 D65 white fallback
+  }
+  const x = parseFloat((X / sum).toFixed(4));
+  const y = parseFloat((Y / sum).toFixed(4));
+  if (isNaN(x) || isNaN(y)) {
+    return [0.3127, 0.3290];
+  }
+  return [x, y];
 }
 
 // Hex to [R, G, B] converter

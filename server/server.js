@@ -580,6 +580,73 @@ async function handleRequest(req, res) {
       const isFootball = sportStr.includes('football') || sportStr.includes('ncaaf') || sportStr.includes('nfl');
       const isHockey = sportStr.includes('hockey') || sportStr.includes('nhl');
 
+      let celebrationColors;
+      if (teamKey === 'wolfpack') {
+        celebrationColors = [
+          [204, 0, 0],
+          [255, 255, 255],
+          [255, 30, 30],
+          [255, 255, 255]
+        ];
+      } else if (teamKey === 'canes') {
+        celebrationColors = [
+          [255, 0, 0],
+          [255, 255, 255],
+          [200, 16, 46],
+          [150, 0, 0]
+        ];
+      } else if (teamKey === 'vikings') {
+        celebrationColors = [
+          [79, 38, 131],
+          [255, 198, 47],
+          [125, 60, 205],
+          [255, 225, 90]
+        ];
+      } else if (teamKey === 'vols') {
+        celebrationColors = [
+          [255, 130, 0],
+          [255, 255, 255],
+          [255, 165, 0],
+          [255, 255, 255]
+        ];
+      } else {
+        const isDark = (rgb) => !rgb || (rgb[0] < 35 && rgb[1] < 35 && rgb[2] < 35);
+        const safeSecondary = isDark(secondaryRgb) ? [255, 255, 255] : secondaryRgb;
+        const safeAccent = isDark(accentRgb) ? [255, 255, 255] : accentRgb;
+        celebrationColors = [
+          primaryRgb,
+          safeSecondary,
+          safeAccent,
+          safeSecondary
+        ];
+      }
+
+      const audioKey = isHockey
+        ? 'nhl_goal_horn'
+        : (teamKey === 'wolfpack'
+          ? 'wolfpack_touchdown'
+          : (teamKey === 'vols'
+            ? 'rocky_top'
+            : (teamKey === 'vikings'
+              ? 'gjallarhorn'
+              : (isFootball ? 'football_touchdown' : 'nhl_goal_horn'))));
+
+      const celebrationTitle = teamKey === 'wolfpack'
+        ? 'TOUCHDOWN WOLFPACK!'
+        : (isFootball
+          ? `${(body.teamShort || baseTeam.short || 'TEAM').toUpperCase()} TOUCHDOWN!`
+          : (isHockey
+            ? `${(body.teamShort || baseTeam.short || 'TEAM').toUpperCase()} GOAL!`
+            : `${(body.teamShort || baseTeam.short || 'TEAM').toUpperCase()} SCORE!`));
+
+      const celebrationTagline = teamKey === 'wolfpack'
+        ? 'CARTER-FINLEY STADIUM ERUPTS! 🐺 (NC State Fight Song from 0:12)'
+        : `${(body.teamName || baseTeam.name || 'TEAM').toUpperCase()} CELEBRATION! 🚨⚡`;
+
+      const soundDescription = teamKey === 'wolfpack'
+        ? 'NC State Fight Song performance (audio from 0:12)'
+        : (baseTeam.celebration?.soundDescription || (isFootball ? 'Touchdown Celebration Horn' : 'Goal Horn'));
+
       const baseTeam = TEAMS[teamKey] || {};
       const dynamicTeam = {
         ...baseTeam,
@@ -601,18 +668,13 @@ async function handleRequest(req, res) {
         logo: body.logo || baseTeam.logo || '',
         celebration: {
           style: isHockey ? 'siren_strobe' : 'touchdown_burst',
-          colors: [
-            primaryRgb,
-            secondaryRgb,
-            accentRgb,
-            secondaryRgb
-          ],
+          colors: celebrationColors,
           durationMs: (userConfig.general?.celebrationDurationSeconds || 20) * 1000,
           flashIntervalMs: 220,
-          audioKey: isHockey ? 'nhl_goal_horn' : (teamKey === 'wolfpack' ? 'wolfpack_touchdown' : (teamKey === 'vols' ? 'rocky_top' : (teamKey === 'vikings' ? 'gjallarhorn' : 'wolfpack_touchdown'))),
-          celebrationTitle: isFootball ? `${(body.teamShort || baseTeam.short || 'TEAM').toUpperCase()} TOUCHDOWN!` : (isHockey ? `${(body.teamShort || baseTeam.short || 'TEAM').toUpperCase()} GOAL!` : `${(body.teamShort || baseTeam.short || 'TEAM').toUpperCase()} SCORE!`),
-          celebrationTagline: `${(body.teamName || baseTeam.name || 'TEAM').toUpperCase()} CELEBRATION! 🚨⚡`,
-          soundDescription: baseTeam.celebration?.soundDescription || 'Team Celebration'
+          audioKey: audioKey,
+          celebrationTitle: celebrationTitle,
+          celebrationTagline: celebrationTagline,
+          soundDescription: soundDescription
         },
         defaultMatch: {
           opponent: body.opponent?.name || 'Opponent',
