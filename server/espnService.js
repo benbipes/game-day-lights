@@ -113,13 +113,15 @@ export class EspnService {
       }
 
       // 2. Query team official schedule to find upcoming and recent games
+      let schedEvents = [];
       if (team.sportPath && team.espnId) {
         try {
           const schedUrl = `https://site.api.espn.com/apis/site/v2/sports/${team.sportPath}/teams/${team.espnId}/schedule`;
           const schedRes = await fetch(schedUrl, { signal: AbortSignal.timeout(4500) });
           if (schedRes.ok) {
             const schedData = await schedRes.json();
-            const events = schedData.events || [];
+            schedEvents = schedData.events || [];
+            const events = schedEvents;
 
             // Find next upcoming game (state is 'pre')
             upcomingEvent = events.find(e => {
@@ -300,6 +302,45 @@ export class EspnService {
         pregameWinProbability,
         winProbability,
         lastEvent: lastEventText,
+        upcomingGames: (() => {
+          if (schedEvents && schedEvents.length > 0) {
+            const now = new Date();
+            const futureEvents = schedEvents.filter(e => {
+              const compState = e.competitions?.[0]?.status?.type?.state;
+              if (compState === 'in') return true;
+              if (compState === 'pre') {
+                const gameDate = new Date(e.date);
+                return isNaN(gameDate.getTime()) || gameDate.getTime() >= (now.getTime() - 4 * 3600 * 1000);
+              }
+              return false;
+            });
+            if (futureEvents.length > 0) {
+              return futureEvents.slice(0, 3).map(ev => {
+                const c = ev.competitions?.[0] || {};
+                const tComp = c.competitors?.find(cp => String(cp.team?.id) === String(team.espnId));
+                const oComp = c.competitors?.find(cp => cp !== tComp) || c.competitors?.[1];
+                const isHome = tComp?.homeAway === 'home';
+                const opp = oComp?.team?.abbreviation || oComp?.team?.shortDisplayName || 'OPP';
+                let dateStr = '';
+                let timeStr = '';
+                try {
+                  const d = new Date(ev.date);
+                  dateStr = d.toLocaleDateString(undefined, { weekday: 'short', month: 'numeric', day: 'numeric' });
+                  timeStr = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+                } catch (e) {
+                  dateStr = ev.date || '';
+                }
+                return {
+                  desc: `${dateStr} · ${isHome ? 'vs' : 'at'} ${opp} (${timeStr})`,
+                  opponent: opp,
+                  isHome,
+                  dateStr
+                };
+              });
+            }
+          }
+          return team.defaultMatch?.upcomingGames || [];
+        })(),
         isLive,
         source: 'ESPN Live Sports',
         lastUpdated: new Date().toISOString()

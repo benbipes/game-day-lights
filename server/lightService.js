@@ -19,9 +19,14 @@ export function rgbToXy(red, green, blue) {
   const Z = r * 0.000088 + g * 0.072310 + b * 0.986039;
 
   const sum = X + Y + Z;
-  if (sum === 0) return [0.3127, 0.3290]; // Default white D65
-
   return [parseFloat((X / sum).toFixed(4)), parseFloat((Y / sum).toFixed(4))];
+}
+
+// Helper to determine if target type represents a Hue room/group
+export function isGroupTarget(targetType) {
+  if (!targetType) return true;
+  const t = String(targetType).toLowerCase().trim();
+  return t === 'group' || t === 'groups' || t === 'room' || t === 'rooms' || t === 'zone' || t === 'zones';
 }
 
 // Strobe Effect Generators for Multi-Bulb Lighting
@@ -116,6 +121,7 @@ export class LightService {
     this.activeHardwareStrobeInterval = null;
     this.lastStrobeColorIdx = -1;
     this.previousStates = {};
+    this.knownRoomBulbs = {};
     this.flashStep = 0;
     this.logs = [];
     this.stateListeners = [];
@@ -312,7 +318,7 @@ export class LightService {
     const cleanIp = (hue.bridgeIp || '').replace(/^https?:\/\//, '').replace(/\/+$/, '');
     if (!cleanIp || !hue.username) return null;
 
-    const isGroup = (hue.targetType || 'group') === 'group';
+    const isGroup = isGroupTarget(hue.targetType);
     const path = isGroup
       ? `/api/${hue.username}/groups/${targetId}`
       : `/api/${hue.username}/lights/${targetId}`;
@@ -324,6 +330,9 @@ export class LightService {
       if (!data || data.error) return null;
 
       if (isGroup) {
+        if (Array.isArray(data.lights)) {
+          this.knownRoomBulbs[String(targetId)] = data.lights;
+        }
         const wasOn = Boolean(data.state?.any_on ?? data.action?.on);
         let bri = data.action?.bri ?? 254;
         let xy = data.action?.xy;
@@ -440,7 +449,7 @@ export class LightService {
   }
 
   async dispatchSingleHueTarget(cleanIp, username, targetType, targetId, bodyPayload) {
-    const isGroup = (targetType || 'group') === 'group';
+    const isGroup = isGroupTarget(targetType);
     const path = isGroup
       ? `/api/${username}/groups/${targetId}/action`
       : `/api/${username}/lights/${targetId}/state`;
@@ -476,8 +485,9 @@ export class LightService {
       return { skipped: true, reason: 'No Hue target room or light configured' };
     }
 
+    const targetType = isGroupTarget(hue.targetType) ? 'group' : 'light';
     const results = await Promise.allSettled(
-      targets.map(id => this.dispatchSingleHueTarget(cleanIp, hue.username, hue.targetType || 'group', id, bodyPayload))
+      targets.map(id => this.dispatchSingleHueTarget(cleanIp, hue.username, targetType, id, bodyPayload))
     );
 
     const outcomes = results.map(r => r.status === 'fulfilled' ? r.value : { success: false, error: r.reason?.message });
@@ -490,6 +500,10 @@ export class LightService {
     }, allOk);
 
     return { success: allOk, outcomes };
+  }
+
+  async dispatchToHue(bodyPayload, specificTargetId = null) {
+    return this.dispatchHueBridge(bodyPayload, specificTargetId);
   }
 
   // --- Hue Bridge Auto-Discovery & Pairing ---
@@ -557,11 +571,13 @@ export class LightService {
       } else if (groups && typeof groups === 'object') {
         for (const [id, grp] of Object.entries(groups)) {
           if (grp && typeof grp === 'object' && grp.name) {
+            const lights = Array.isArray(grp.lights) ? grp.lights : [];
+            this.knownRoomBulbs[String(id)] = lights;
             rooms.push({
               id: String(id),
               name: grp.name,
               type: grp.type || 'Room',
-              lights: Array.isArray(grp.lights) ? grp.lights : []
+              lights
             });
           }
         }
@@ -628,19 +644,22 @@ export class LightService {
         const palette = team.celebration?.colors || [team.ambientRgb];
 
         for (const tid of targetIds) {
-          if (perBulb && (hue.targetType || 'group') === 'group') {
+          if (perBulb && isGroupTarget(hue.targetType)) {
             const state = await this.captureTargetState(tid);
-            if (state && Array.isArray(state.lights) && state.lights.length > 1) {
+            const bulbIds = (state && Array.isArray(state.lights) && state.lights.length > 0)
+              ? state.lights
+              : (this.knownRoomBulbs[tid] || []);
+            if (bulbIds.length > 1) {
               const assignments = {};
-              state.lights.forEach((lid, idx) => {
+              bulbIds.forEach((lid, idx) => {
                 assignments[lid] = palette[idx % palette.length];
               });
               await this.dispatchHueBulbs(cleanIp, hue.username, assignments, 15);
               continue;
             }
           }
-          // Default: single group ambient
-          await this.dispatchSingleHueTarget(cleanIp, hue.username, hue.targetType || 'group', tid, {
+          // Default: room group ambient (or single bulb if explicitly configured)
+          await this.dispatchSingleHueTarget(cleanIp, hue.username, isGroupTarget(hue.targetType) ? 'group' : 'light', tid, {
             on: true,
             xy: team.ambientXy,
             bri: this.config.general.ambientBrightness || 220,
@@ -686,7 +705,7 @@ export class LightService {
 
     const celebration = team.celebration;
     const celebrationColors = celebration.colors || [team.ambientRgb];
-    const durationSeconds = this.config.general.celebrationDurationSeconds || 10;
+    const durationSeconds = this.config.general.celebrationDurationSeconds || 20;
     const durationMs = durationSeconds * 1000;
     const flashIntervalMs = celebration.flashIntervalMs || 250;
     const celebrationEndTime = Date.now() + durationMs;
@@ -757,12 +776,17 @@ export class LightService {
       try {
         if (!hue || !hue.enabled || !cleanIp || !hue.username) return;
 
+        const isGroup = isGroupTarget(hue.targetType);
+        const allBulbAssignments = {};
+
         for (const tid of targetIds) {
           const snapshot = this.previousStates ? this.previousStates[tid] : null;
-          const bulbIds = snapshot?.lights || [];
+          const bulbIds = (snapshot?.lights && snapshot.lights.length > 0)
+            ? snapshot.lights
+            : (this.knownRoomBulbs[tid] || []);
 
-          if (perBulb && (hue.targetType || 'group') === 'group' && bulbIds.length > 1) {
-            // Multi-bulb strobe effect: alternating odd/even, scatter, wave, or pulse
+          if (perBulb && isGroup && bulbIds.length > 1) {
+            // Multi-bulb strobe effect across all bulbs in this room
             const assignments = calculateStrobeColors({
               effect: strobeEffect,
               bulbIds,
@@ -770,13 +794,12 @@ export class LightService {
               step: hardwareStep,
               lastAssignments: lastHardwareAssignments
             });
-            lastHardwareAssignments = assignments;
-            await this.dispatchHueBulbs(cleanIp, hue.username, assignments, 2);
+            Object.assign(allBulbAssignments, assignments);
           } else {
-            // Unified single-color group strobe fallback
+            // Room group action: dispatches to /groups/${tid}/action so EVERY light in the room flashes together
             const nextRgb = celebrationColors[hardwareStep % celebrationColors.length];
             const xy = rgbToXy(nextRgb[0], nextRgb[1], nextRgb[2]);
-            await this.dispatchSingleHueTarget(cleanIp, hue.username, hue.targetType || 'group', tid, {
+            await this.dispatchSingleHueTarget(cleanIp, hue.username, isGroup ? 'group' : 'light', tid, {
               on: true,
               xy,
               bri: 254,
@@ -784,6 +807,11 @@ export class LightService {
               transitiontime: 2
             });
           }
+        }
+
+        if (Object.keys(allBulbAssignments).length > 0) {
+          lastHardwareAssignments = allBulbAssignments;
+          await this.dispatchHueBulbs(cleanIp, hue.username, allBulbAssignments, 2);
         }
         hardwareStep++;
       } finally {

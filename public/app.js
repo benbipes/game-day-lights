@@ -1,5 +1,505 @@
 // app.js - Game Day Lights Client Engine, Web Audio Synthesizer & Interactive Controller
 
+// ==========================================================================
+// YouTube Celebration Audio Engine (Canes, Tennessee, NC State & Minnesota Vikings)
+// Canes: Video 6yP1tcy9a10 starting at 1:06 (66s)
+// Tennessee: Video 7f3yfEocubs starting at 0:42
+// NC State: Video kENBfEHJUCc starting at 0:12
+// Minnesota Vikings: Video sv0XGMCeU-I starting at 0:11
+// ==========================================================================
+let tennesseeYtPlayer = null;
+let isTennesseeYtReady = false;
+let ytTennesseePlayPending = false;
+
+let wolfpackYtPlayer = null;
+let isWolfpackYtReady = false;
+let ytWolfpackPlayPending = false;
+
+let vikingsYtPlayer = null;
+let isVikingsYtReady = false;
+let ytVikingsPlayPending = false;
+
+let canesYtPlayer = null;
+let isCanesYtReady = false;
+let ytCanesPlayPending = false;
+
+function initCelebrationYouTubePlayers() {
+  const mountPlayers = () => {
+    if (typeof YT === 'undefined' || !YT.Player) return;
+
+    // 1. Tennessee "Rocky Top" Player
+    if (!tennesseeYtPlayer) {
+      try {
+        tennesseeYtPlayer = new YT.Player('yt-player-rocky-top', {
+          width: '280',
+          height: '158',
+          videoId: '7f3yfEocubs',
+          playerVars: {
+            start: 42,
+            autoplay: 0,
+            controls: 1,
+            playsinline: 1,
+            rel: 0,
+            modestbranding: 1,
+            enablejsapi: 1,
+            origin: (window.location.origin && window.location.origin !== 'null') ? window.location.origin : undefined
+          },
+          events: {
+            onReady: (event) => {
+              isTennesseeYtReady = true;
+              try {
+                event.target.seekTo(42, true);
+                event.target.pauseVideo();
+              } catch (e) {}
+              if (ytTennesseePlayPending) {
+                ytTennesseePlayPending = false;
+                playTennesseeYouTubeAudio();
+              }
+            },
+            onError: (err) => {
+              console.warn('[GameDay] Tennessee YouTube Player notice:', err);
+            }
+          }
+        });
+      } catch (e) {
+        console.warn('[GameDay] Error mounting Tennessee player:', e);
+      }
+    }
+
+    // 2. NC State Fight Song Player
+    if (!wolfpackYtPlayer) {
+      try {
+        wolfpackYtPlayer = new YT.Player('yt-player-wolfpack', {
+          width: '280',
+          height: '158',
+          videoId: 'kENBfEHJUCc',
+          playerVars: {
+            start: 12,
+            autoplay: 0,
+            controls: 1,
+            playsinline: 1,
+            rel: 0,
+            modestbranding: 1,
+            enablejsapi: 1,
+            origin: (window.location.origin && window.location.origin !== 'null') ? window.location.origin : undefined
+          },
+          events: {
+            onReady: (event) => {
+              isWolfpackYtReady = true;
+              try {
+                event.target.seekTo(12, true);
+                event.target.pauseVideo();
+              } catch (e) {}
+              if (ytWolfpackPlayPending) {
+                ytWolfpackPlayPending = false;
+                playWolfpackYouTubeAudio();
+              }
+            },
+            onError: (err) => {
+              console.warn('[GameDay] NC State YouTube Player notice:', err);
+            }
+          }
+        });
+      } catch (e) {
+        console.warn('[GameDay] Error mounting NC State player:', e);
+      }
+    }
+
+    // 3. Minnesota Vikings "Skol Vikings" Player
+    if (!vikingsYtPlayer) {
+      try {
+        vikingsYtPlayer = new YT.Player('yt-player-vikings', {
+          width: '280',
+          height: '158',
+          videoId: 'sv0XGMCeU-I',
+          playerVars: {
+            start: 11,
+            autoplay: 0,
+            controls: 1,
+            playsinline: 1,
+            rel: 0,
+            modestbranding: 1,
+            enablejsapi: 1,
+            origin: (window.location.origin && window.location.origin !== 'null') ? window.location.origin : undefined
+          },
+          events: {
+            onReady: (event) => {
+              isVikingsYtReady = true;
+              try {
+                event.target.seekTo(11, true);
+                event.target.pauseVideo();
+              } catch (e) {}
+              if (ytVikingsPlayPending) {
+                ytVikingsPlayPending = false;
+                playVikingsYouTubeAudio();
+              }
+            },
+            onError: (err) => {
+              console.warn('[GameDay] Vikings YouTube Player notice:', err);
+            }
+          }
+        });
+      } catch (e) {
+        console.warn('[GameDay] Error mounting Vikings player:', e);
+      }
+    }
+
+    // 4. Carolina Hurricanes "Rock You Like A Hurricane" Player
+    if (!canesYtPlayer) {
+      try {
+        canesYtPlayer = new YT.Player('yt-player-canes', {
+          width: '280',
+          height: '158',
+          videoId: '6yP1tcy9a10',
+          playerVars: {
+            start: 66,
+            autoplay: 0,
+            controls: 1,
+            playsinline: 1,
+            rel: 0,
+            modestbranding: 1,
+            enablejsapi: 1,
+            origin: (window.location.origin && window.location.origin !== 'null') ? window.location.origin : undefined
+          },
+          events: {
+            onReady: (event) => {
+              isCanesYtReady = true;
+              try {
+                event.target.seekTo(66, true);
+                event.target.pauseVideo();
+              } catch (e) {}
+              if (ytCanesPlayPending) {
+                ytCanesPlayPending = false;
+                playCanesYouTubeAudio();
+              }
+            },
+            onError: (err) => {
+              console.warn('[GameDay] Canes YouTube Player notice:', err);
+            }
+          }
+        });
+      } catch (e) {
+        console.warn('[GameDay] Error mounting Canes player:', e);
+      }
+    }
+  };
+
+  if (window.YT && window.YT.Player) {
+    mountPlayers();
+  } else {
+    const prevOnReady = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = function() {
+      if (typeof prevOnReady === 'function') prevOnReady();
+      mountPlayers();
+    };
+  }
+}
+
+// Backwards-compatible alias for init
+const initRockyTopYouTubePlayer = initCelebrationYouTubePlayers;
+
+function playTennesseeYouTubeAudio() {
+  if (typeof state !== 'undefined' && state.sound && !state.sound.enabled) return;
+
+  // Pause other players if active
+  if (wolfpackYtPlayer && typeof wolfpackYtPlayer.pauseVideo === 'function') {
+    try {
+      wolfpackYtPlayer.pauseVideo();
+      wolfpackYtPlayer.seekTo(12, true);
+    } catch (e) {}
+  }
+  if (vikingsYtPlayer && typeof vikingsYtPlayer.pauseVideo === 'function') {
+    try {
+      vikingsYtPlayer.pauseVideo();
+      vikingsYtPlayer.seekTo(11, true);
+    } catch (e) {}
+  }
+  if (canesYtPlayer && typeof canesYtPlayer.pauseVideo === 'function') {
+    try {
+      canesYtPlayer.pauseVideo();
+      canesYtPlayer.seekTo(66, true);
+    } catch (e) {}
+  }
+
+  const widget = document.getElementById('yt-celebration-widget') || document.getElementById('yt-rocky-top-widget');
+  const frameRockyTop = document.getElementById('yt-player-rocky-top');
+  const frameWolfpack = document.getElementById('yt-player-wolfpack');
+  const frameVikings = document.getElementById('yt-player-vikings');
+  const frameCanes = document.getElementById('yt-player-canes');
+  const badge = document.getElementById('yt-widget-badge');
+  const title = document.getElementById('yt-widget-title');
+  const status = document.getElementById('yt-widget-status');
+  const source = document.getElementById('yt-widget-source');
+
+  if (widget) {
+    widget.classList.remove('yt-theme-wolfpack', 'yt-theme-vikings', 'yt-theme-canes');
+    widget.classList.add('yt-theme-vols');
+    widget.classList.remove('yt-hidden');
+    widget.classList.add('yt-active');
+  }
+
+  if (badge) badge.textContent = '🍊 LIVE CELEBRATION AUDIO';
+  if (title) title.textContent = 'The Osborne Brothers — "Rocky Top" (0:42)';
+  if (status) status.textContent = 'Playing from 0:42';
+  if (source) source.textContent = 'YouTube: 7f3yfEocubs';
+
+  if (frameRockyTop) frameRockyTop.style.display = 'block';
+  if (frameWolfpack) frameWolfpack.style.display = 'none';
+  if (frameVikings) frameVikings.style.display = 'none';
+  if (frameCanes) frameCanes.style.display = 'none';
+
+  if (tennesseeYtPlayer && isTennesseeYtReady && typeof tennesseeYtPlayer.seekTo === 'function') {
+    try {
+      tennesseeYtPlayer.seekTo(42, true);
+      tennesseeYtPlayer.unMute();
+      tennesseeYtPlayer.setVolume(100);
+      tennesseeYtPlayer.playVideo();
+    } catch (e) {
+      console.warn('[GameDay] Playback attempt error:', e);
+    }
+  } else {
+    ytTennesseePlayPending = true;
+  }
+}
+
+function playWolfpackYouTubeAudio() {
+  if (typeof state !== 'undefined' && state.sound && !state.sound.enabled) return;
+
+  // Pause other players if active
+  if (tennesseeYtPlayer && typeof tennesseeYtPlayer.pauseVideo === 'function') {
+    try {
+      tennesseeYtPlayer.pauseVideo();
+      tennesseeYtPlayer.seekTo(42, true);
+    } catch (e) {}
+  }
+  if (vikingsYtPlayer && typeof vikingsYtPlayer.pauseVideo === 'function') {
+    try {
+      vikingsYtPlayer.pauseVideo();
+      vikingsYtPlayer.seekTo(11, true);
+    } catch (e) {}
+  }
+  if (canesYtPlayer && typeof canesYtPlayer.pauseVideo === 'function') {
+    try {
+      canesYtPlayer.pauseVideo();
+      canesYtPlayer.seekTo(66, true);
+    } catch (e) {}
+  }
+
+  const widget = document.getElementById('yt-celebration-widget') || document.getElementById('yt-rocky-top-widget');
+  const frameRockyTop = document.getElementById('yt-player-rocky-top');
+  const frameWolfpack = document.getElementById('yt-player-wolfpack');
+  const frameVikings = document.getElementById('yt-player-vikings');
+  const frameCanes = document.getElementById('yt-player-canes');
+  const badge = document.getElementById('yt-widget-badge');
+  const title = document.getElementById('yt-widget-title');
+  const status = document.getElementById('yt-widget-status');
+  const source = document.getElementById('yt-widget-source');
+
+  if (widget) {
+    widget.classList.remove('yt-theme-vols', 'yt-theme-vikings', 'yt-theme-canes');
+    widget.classList.add('yt-theme-wolfpack');
+    widget.classList.remove('yt-hidden');
+    widget.classList.add('yt-active');
+  }
+
+  if (badge) badge.textContent = '🐺 LIVE CELEBRATION AUDIO';
+  if (title) title.textContent = 'NC State Fight Song (0:12)';
+  if (status) status.textContent = 'Playing from 0:12';
+  if (source) source.textContent = 'YouTube: kENBfEHJUCc';
+
+  if (frameRockyTop) frameRockyTop.style.display = 'none';
+  if (frameWolfpack) frameWolfpack.style.display = 'block';
+  if (frameVikings) frameVikings.style.display = 'none';
+  if (frameCanes) frameCanes.style.display = 'none';
+
+  if (wolfpackYtPlayer && isWolfpackYtReady && typeof wolfpackYtPlayer.seekTo === 'function') {
+    try {
+      wolfpackYtPlayer.seekTo(12, true);
+      wolfpackYtPlayer.unMute();
+      wolfpackYtPlayer.setVolume(100);
+      wolfpackYtPlayer.playVideo();
+    } catch (e) {
+      console.warn('[GameDay] Playback attempt error:', e);
+    }
+  } else {
+    ytWolfpackPlayPending = true;
+  }
+}
+
+function playVikingsYouTubeAudio() {
+  if (typeof state !== 'undefined' && state.sound && !state.sound.enabled) return;
+
+  // Pause other players if active
+  if (tennesseeYtPlayer && typeof tennesseeYtPlayer.pauseVideo === 'function') {
+    try {
+      tennesseeYtPlayer.pauseVideo();
+      tennesseeYtPlayer.seekTo(42, true);
+    } catch (e) {}
+  }
+  if (wolfpackYtPlayer && typeof wolfpackYtPlayer.pauseVideo === 'function') {
+    try {
+      wolfpackYtPlayer.pauseVideo();
+      wolfpackYtPlayer.seekTo(12, true);
+    } catch (e) {}
+  }
+  if (canesYtPlayer && typeof canesYtPlayer.pauseVideo === 'function') {
+    try {
+      canesYtPlayer.pauseVideo();
+      canesYtPlayer.seekTo(66, true);
+    } catch (e) {}
+  }
+
+  const widget = document.getElementById('yt-celebration-widget') || document.getElementById('yt-rocky-top-widget');
+  const frameRockyTop = document.getElementById('yt-player-rocky-top');
+  const frameWolfpack = document.getElementById('yt-player-wolfpack');
+  const frameVikings = document.getElementById('yt-player-vikings');
+  const frameCanes = document.getElementById('yt-player-canes');
+  const badge = document.getElementById('yt-widget-badge');
+  const title = document.getElementById('yt-widget-title');
+  const status = document.getElementById('yt-widget-status');
+  const source = document.getElementById('yt-widget-source');
+
+  if (widget) {
+    widget.classList.remove('yt-theme-vols', 'yt-theme-wolfpack', 'yt-theme-canes');
+    widget.classList.add('yt-theme-vikings');
+    widget.classList.remove('yt-hidden');
+    widget.classList.add('yt-active');
+  }
+
+  if (badge) badge.textContent = '⚔️ LIVE CELEBRATION AUDIO';
+  if (title) title.textContent = 'Official Fight Song — "Skol Vikings" (0:11)';
+  if (status) status.textContent = 'Playing from 0:11';
+  if (source) source.textContent = 'YouTube: sv0XGMCeU-I';
+
+  if (frameRockyTop) frameRockyTop.style.display = 'none';
+  if (frameWolfpack) frameWolfpack.style.display = 'none';
+  if (frameVikings) frameVikings.style.display = 'block';
+  if (frameCanes) frameCanes.style.display = 'none';
+
+  if (vikingsYtPlayer && isVikingsYtReady && typeof vikingsYtPlayer.seekTo === 'function') {
+    try {
+      vikingsYtPlayer.seekTo(11, true);
+      vikingsYtPlayer.unMute();
+      vikingsYtPlayer.setVolume(100);
+      vikingsYtPlayer.playVideo();
+    } catch (e) {
+      console.warn('[GameDay] Playback attempt error:', e);
+    }
+  } else {
+    ytVikingsPlayPending = true;
+  }
+}
+
+function playCanesYouTubeAudio() {
+  if (typeof state !== 'undefined' && state.sound && !state.sound.enabled) return;
+
+  // Pause other players if active
+  if (tennesseeYtPlayer && typeof tennesseeYtPlayer.pauseVideo === 'function') {
+    try {
+      tennesseeYtPlayer.pauseVideo();
+      tennesseeYtPlayer.seekTo(42, true);
+    } catch (e) {}
+  }
+  if (wolfpackYtPlayer && typeof wolfpackYtPlayer.pauseVideo === 'function') {
+    try {
+      wolfpackYtPlayer.pauseVideo();
+      wolfpackYtPlayer.seekTo(12, true);
+    } catch (e) {}
+  }
+  if (vikingsYtPlayer && typeof vikingsYtPlayer.pauseVideo === 'function') {
+    try {
+      vikingsYtPlayer.pauseVideo();
+      vikingsYtPlayer.seekTo(11, true);
+    } catch (e) {}
+  }
+
+  const widget = document.getElementById('yt-celebration-widget') || document.getElementById('yt-rocky-top-widget');
+  const frameRockyTop = document.getElementById('yt-player-rocky-top');
+  const frameWolfpack = document.getElementById('yt-player-wolfpack');
+  const frameVikings = document.getElementById('yt-player-vikings');
+  const frameCanes = document.getElementById('yt-player-canes');
+  const badge = document.getElementById('yt-widget-badge');
+  const title = document.getElementById('yt-widget-title');
+  const status = document.getElementById('yt-widget-status');
+  const source = document.getElementById('yt-widget-source');
+
+  if (widget) {
+    widget.classList.remove('yt-theme-vols', 'yt-theme-wolfpack', 'yt-theme-vikings');
+    widget.classList.add('yt-theme-canes');
+    widget.classList.remove('yt-hidden');
+    widget.classList.add('yt-active');
+  }
+
+  if (badge) badge.textContent = '🌀 LIVE CELEBRATION AUDIO';
+  if (title) title.textContent = 'Scorpions — "Rock You Like A Hurricane" (1:06)';
+  if (status) status.textContent = 'Playing from 1:06';
+  if (source) source.textContent = 'YouTube: 6yP1tcy9a10';
+
+  if (frameRockyTop) frameRockyTop.style.display = 'none';
+  if (frameWolfpack) frameWolfpack.style.display = 'none';
+  if (frameVikings) frameVikings.style.display = 'none';
+  if (frameCanes) frameCanes.style.display = 'block';
+
+  if (canesYtPlayer && isCanesYtReady && typeof canesYtPlayer.seekTo === 'function') {
+    try {
+      canesYtPlayer.seekTo(66, true);
+      canesYtPlayer.unMute();
+      canesYtPlayer.setVolume(100);
+      canesYtPlayer.playVideo();
+    } catch (e) {
+      console.warn('[GameDay] Playback attempt error:', e);
+    }
+  } else {
+    ytCanesPlayPending = true;
+  }
+}
+
+function stopCelebrationYouTubeAudio() {
+  ytTennesseePlayPending = false;
+  ytWolfpackPlayPending = false;
+  ytVikingsPlayPending = false;
+  ytCanesPlayPending = false;
+
+  if (tennesseeYtPlayer && typeof tennesseeYtPlayer.pauseVideo === 'function') {
+    try {
+      tennesseeYtPlayer.pauseVideo();
+      tennesseeYtPlayer.seekTo(42, true);
+    } catch (e) {}
+  }
+
+  if (wolfpackYtPlayer && typeof wolfpackYtPlayer.pauseVideo === 'function') {
+    try {
+      wolfpackYtPlayer.pauseVideo();
+      wolfpackYtPlayer.seekTo(12, true);
+    } catch (e) {}
+  }
+
+  if (vikingsYtPlayer && typeof vikingsYtPlayer.pauseVideo === 'function') {
+    try {
+      vikingsYtPlayer.pauseVideo();
+      vikingsYtPlayer.seekTo(11, true);
+    } catch (e) {}
+  }
+
+  if (canesYtPlayer && typeof canesYtPlayer.pauseVideo === 'function') {
+    try {
+      canesYtPlayer.pauseVideo();
+      canesYtPlayer.seekTo(66, true);
+    } catch (e) {}
+  }
+
+  const widget = document.getElementById('yt-celebration-widget') || document.getElementById('yt-rocky-top-widget');
+  if (widget) {
+    widget.classList.remove('yt-active');
+    widget.classList.add('yt-hidden');
+  }
+}
+
+const stopTennesseeYouTubeAudio = stopCelebrationYouTubeAudio;
+const stopWolfpackYouTubeAudio = stopCelebrationYouTubeAudio;
+const stopVikingsYouTubeAudio = stopCelebrationYouTubeAudio;
+const stopCanesYouTubeAudio = stopCelebrationYouTubeAudio;
+
 class SoundSynthesizer {
   constructor() {
     this.ctx = null;
@@ -31,6 +531,7 @@ class SoundSynthesizer {
       } catch (e) {}
     }
     this.activeNodes = [];
+    stopCelebrationYouTubeAudio();
   }
 
   // Helper: Play collegiate marching snare hit / cadence roll
@@ -143,278 +644,130 @@ class SoundSynthesizer {
     });
   }
 
-  // 1. Carolina Hurricanes - "Brass Bonanza" Hockey Anthem, Warning Siren & Air Horn
+  // 1. Carolina Hurricanes - Official "Rock You Like A Hurricane" Celebration Audio (Scorpions - Audio from 1:06)
   playNhlGoalHorn() {
     if (!this.enabled) return;
-    this.init();
-    if (!this.ctx) return;
     this.stopAll();
-
-    const now = this.ctx.currentTime;
-
-    // Dual NHL Air Horn Chord Blast (Bb3, Db4, F4, Bb2)
-    const hornPitches = [233.08, 277.18, 349.23, 116.54];
-    hornPitches.forEach((f, idx) => {
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = idx === 3 ? 'sine' : 'sawtooth';
-      osc.frequency.setValueAtTime(f, now);
-      gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(0.2, now + 0.12);
-      gain.gain.setValueAtTime(0.18, now + 1.8);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 2.2);
-      osc.connect(gain);
-      gain.connect(this.masterGain);
-      osc.start(now);
-      osc.stop(now + 2.3);
-      this.activeNodes.push(osc);
-    });
-
-    // Emergency Storm Siren
-    const sirenOsc = this.ctx.createOscillator();
-    const sirenGain = this.ctx.createGain();
-    const lfo = this.ctx.createOscillator();
-    const lfoGain = this.ctx.createGain();
-
-    sirenOsc.type = 'sawtooth';
-    sirenOsc.frequency.setValueAtTime(550, now);
-    lfo.frequency.setValueAtTime(1.6, now);
-    lfoGain.gain.setValueAtTime(240, now);
-    lfo.connect(sirenOsc.frequency);
-
-    sirenGain.gain.setValueAtTime(0.001, now);
-    sirenGain.gain.linearRampToValueAtTime(0.08, now + 0.3);
-    sirenGain.gain.exponentialRampToValueAtTime(0.001, now + 6.0);
-
-    sirenOsc.connect(sirenGain);
-    sirenGain.connect(this.masterGain);
-    lfo.start(now);
-    sirenOsc.start(now);
-    lfo.stop(now + 6.0);
-    sirenOsc.stop(now + 6.0);
-    this.activeNodes.push(sirenOsc, lfo);
-
-    // "Brass Bonanza" Hockey Brass Fanfare (starting at 0.8s)
-    const bonanzaMelody = [
-      { f: 392.00, t: 0.80, d: 0.18 }, // G4
-      { f: 392.00, t: 1.02, d: 0.18 }, // G4
-      { f: 440.00, t: 1.25, d: 0.18 }, // A4
-      { f: 493.88, t: 1.48, d: 0.22 }, // B4
-      { f: 587.33, t: 1.75, d: 0.35 }, // D5
-      { f: 493.88, t: 2.15, d: 0.22 }, // B4
-      { f: 392.00, t: 2.42, d: 0.22 }, // G4
-      { f: 440.00, t: 2.68, d: 0.45 }, // A4
-      { f: 293.66, t: 3.20, d: 0.30 }, // D4
-      { f: 392.00, t: 3.55, d: 0.18 }, // G4
-      { f: 493.88, t: 3.78, d: 0.20 }, // B4
-      { f: 587.33, t: 4.02, d: 0.22 }, // D5
-      { f: 523.25, t: 4.28, d: 0.22 }, // C5
-      { f: 493.88, t: 4.54, d: 0.22 }, // B4
-      { f: 440.00, t: 4.80, d: 0.35 }, // A4
-      { f: 392.00, t: 5.20, d: 0.65 }  // G4
-    ];
-
-    bonanzaMelody.forEach(note => {
-      this.playBrassNote(note.f, now + note.t, note.d, 0.15);
-    });
+    if (typeof playCanesYouTubeAudio === 'function') {
+      playCanesYouTubeAudio();
+    }
   }
 
-  // 2. Minnesota Vikings - "Skol, Vikings" Fight Song & Resonant Gjallarhorn
+  playCanesGoal() {
+    this.playNhlGoalHorn();
+  }
+
+  // 2. Minnesota Vikings - Official "Skol, Vikings" Fight Song Audio (from 0:11)
   playGjallarhorn() {
     if (!this.enabled) return;
-    this.init();
-    if (!this.ctx) return;
     this.stopAll();
-
-    const now = this.ctx.currentTime;
-    const dur = 7.0;
-
-    // Resonant Acoustic Gjallarhorn Blast
-    const hornPitches = [55, 110, 164.81];
-    hornPitches.forEach((freq) => {
-      const osc = this.ctx.createOscillator();
-      const filter = this.ctx.createBiquadFilter();
-      const gain = this.ctx.createGain();
-
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(freq, now);
-      osc.frequency.linearRampToValueAtTime(freq * 1.025, now + 1.2);
-      osc.frequency.exponentialRampToValueAtTime(freq * 0.98, now + dur);
-
-      filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(280, now);
-      filter.frequency.linearRampToValueAtTime(750, now + 1.0);
-      filter.frequency.exponentialRampToValueAtTime(200, now + dur);
-      filter.Q.value = 4.0;
-
-      gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(0.24, now + 0.4);
-      gain.gain.setValueAtTime(0.20, now + dur - 1.2);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
-
-      osc.connect(filter);
-      filter.connect(gain);
-      gain.connect(this.masterGain);
-
-      osc.start(now);
-      osc.stop(now + dur);
-      this.activeNodes.push(osc);
-    });
-
-    // Rhythmic Skol Stadium Drums (4 deep stadium claps)
-    for (let i = 0; i < 4; i++) {
-      this.playBassDrum(now + (i * 1.4), 115, 32, 0.6, 0.32);
+    if (typeof playVikingsYouTubeAudio === 'function') {
+      playVikingsYouTubeAudio();
     }
-
-    // "Skol, Vikings" Fight Song Brass Melody ("Skol, Vikings, let's win this game...")
-    const skolMelody = [
-      { f: 233.08, t: 0.50, d: 0.35 }, // Bb3
-      { f: 293.66, t: 0.90, d: 0.35 }, // D4
-      { f: 349.23, t: 1.30, d: 0.40 }, // F4
-      { f: 466.16, t: 1.75, d: 0.60 }, // Bb4 ("Skol!")
-      { f: 440.00, t: 2.45, d: 0.28 }, // A4
-      { f: 392.00, t: 2.78, d: 0.28 }, // G4
-      { f: 349.23, t: 3.10, d: 0.45 }, // F4
-      { f: 392.00, t: 3.60, d: 0.28 }, // G4
-      { f: 349.23, t: 3.92, d: 0.28 }, // F4
-      { f: 293.66, t: 4.24, d: 0.32 }, // D4
-      { f: 233.08, t: 4.60, d: 0.50 }, // Bb3
-      { f: 261.63, t: 5.15, d: 0.25 }, // C4
-      { f: 293.66, t: 5.42, d: 0.25 }, // D4
-      { f: 311.13, t: 5.70, d: 0.30 }, // Eb4
-      { f: 349.23, t: 6.05, d: 0.65 }  // F4
-    ];
-
-    skolMelody.forEach(note => {
-      this.playBrassNote(note.f, now + note.t, note.d, 0.16);
-    });
   }
 
-  // 3. NC State Wolfpack - "The Red and White Song" Collegiate March & Siren
+  // 3. NC State Wolfpack - Official Fight Song Celebration Audio (from 0:12)
   playWolfpackTouchdown() {
     if (!this.enabled) return;
-    this.init();
-    if (!this.ctx) return;
     this.stopAll();
-
-    const now = this.ctx.currentTime;
-    const dur = 6.0;
-
-    // Carter-Finley Stadium Wolfpack Siren
-    const siren = this.ctx.createOscillator();
-    const sirenGain = this.ctx.createGain();
-    siren.type = 'sawtooth';
-    siren.frequency.setValueAtTime(260, now);
-    siren.frequency.exponentialRampToValueAtTime(920, now + 1.1);
-    siren.frequency.exponentialRampToValueAtTime(480, now + 2.2);
-    siren.frequency.exponentialRampToValueAtTime(880, now + 3.4);
-
-    sirenGain.gain.setValueAtTime(0.001, now);
-    sirenGain.gain.linearRampToValueAtTime(0.18, now + 0.25);
-    sirenGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
-
-    siren.connect(sirenGain);
-    sirenGain.connect(this.masterGain);
-    siren.start(now);
-    siren.stop(now + dur);
-    this.activeNodes.push(siren);
-
-    // Marching Cadence Snare Drum & Bass Drum
-    for (let i = 0; i < 14; i++) {
-      const snareTime = now + 0.4 + (i * 0.32);
-      this.playSnare(snareTime, 0.08, 0.12);
-      if (i % 2 === 0) {
-        this.playBassDrum(snareTime, 120, 40, 0.35, 0.28);
-      }
+    if (typeof playWolfpackYouTubeAudio === 'function') {
+      playWolfpackYouTubeAudio();
     }
-
-    // "The Red and White Song" Collegiate Fight Song Fanfare ("We're the Red and White from State...")
-    const redWhiteMelody = [
-      { f: 261.63, t: 0.40, d: 0.22 }, // C4 ("We're")
-      { f: 329.63, t: 0.65, d: 0.22 }, // E4 ("the")
-      { f: 392.00, t: 0.90, d: 0.28 }, // G4 ("Red")
-      { f: 392.00, t: 1.22, d: 0.20 }, // G4 ("and")
-      { f: 440.00, t: 1.45, d: 0.28 }, // A4 ("White")
-      { f: 392.00, t: 1.78, d: 0.30 }, // G4 ("from")
-      { f: 329.63, t: 2.12, d: 0.45 }, // E4 ("State!")
-      { f: 261.63, t: 2.65, d: 0.25 }, // C4 ("and")
-      { f: 293.66, t: 2.95, d: 0.25 }, // D4 ("we")
-      { f: 329.63, t: 3.25, d: 0.25 }, // E4 ("know")
-      { f: 349.23, t: 3.55, d: 0.28 }, // F4 ("we")
-      { f: 392.00, t: 3.88, d: 0.32 }, // G4 ("are")
-      { f: 329.63, t: 4.25, d: 0.30 }, // E4 ("the")
-      { f: 261.63, t: 4.60, d: 0.35 }, // C4 ("best!")
-      { f: 293.66, t: 5.00, d: 0.25 }, // D4 ("Go")
-      { f: 261.63, t: 5.30, d: 0.65 }  // C4 ("State!")
-    ];
-
-    redWhiteMelody.forEach(note => {
-      this.playBrassNote(note.f, now + note.t, note.d, 0.16);
-    });
   }
 
-  // 5. Tennessee Volunteers - "Rocky Top" Fight Song Fanfare, Snare Cadence & Neyland Cannon
+  // 5. Tennessee Volunteers - Official "Rocky Top" Celebration Audio (The Osborne Brothers - Audio from 0:42)
   playRockyTop() {
     if (!this.enabled) return;
-    this.init();
-    if (!this.ctx) return;
     this.stopAll();
-
-    const now = this.ctx.currentTime;
-    const dur = 6.5;
-
-    // Neyland Stadium Celebration Cannon Blast #1
-    this.playBassDrum(now, 130, 24, 0.9, 0.55);
-    this.playSnare(now, 0.45, 0.28);
-
-    // Marching Band Snare Drum Cadence
-    for (let i = 0; i < 16; i++) {
-      const beatTime = now + 0.25 + (i * 0.26);
-      this.playSnare(beatTime, 0.08, 0.14);
-      if (i % 2 === 0) {
-        this.playBassDrum(beatTime, 110, 38, 0.3, 0.26);
-      }
+    if (typeof playTennesseeYouTubeAudio === 'function') {
+      playTennesseeYouTubeAudio();
     }
-
-    // Neyland Stadium Celebration Cannon Blast #2 (at crescendo)
-    this.playBassDrum(now + 4.8, 125, 22, 0.95, 0.55);
-    this.playSnare(now + 4.8, 0.5, 0.30);
-
-    // Up-tempo "Rocky Top" Brass Chorus ("Rocky Top, you'll always be, home sweet home to me...")
-    const rockyTopMelody = [
-      { f: 293.66, t: 0.25, d: 0.20 }, // D4 ("Rock-")
-      { f: 369.99, t: 0.48, d: 0.20 }, // F#4 ("-y")
-      { f: 440.00, t: 0.70, d: 0.32 }, // A4 ("Top,")
-      { f: 493.88, t: 1.08, d: 0.22 }, // B4 ("you'll")
-      { f: 440.00, t: 1.34, d: 0.22 }, // A4 ("al-")
-      { f: 369.99, t: 1.60, d: 0.28 }, // F#4 ("-ways")
-      { f: 293.66, t: 1.92, d: 0.40 }, // D4 ("be,")
-      { f: 329.63, t: 2.38, d: 0.22 }, // E4 ("home")
-      { f: 369.99, t: 2.64, d: 0.22 }, // F#4 ("sweet")
-      { f: 293.66, t: 2.90, d: 0.48 }, // D4 ("home")
-      { f: 293.66, t: 3.44, d: 0.22 }, // D4 ("to")
-      { f: 293.66, t: 3.70, d: 0.45 }, // D4 ("me!")
-      { f: 369.99, t: 4.22, d: 0.22 }, // F#4 ("Good")
-      { f: 440.00, t: 4.48, d: 0.25 }, // A4 ("ol'")
-      { f: 493.88, t: 4.78, d: 0.35 }, // B4 ("Rock-")
-      { f: 440.00, t: 5.18, d: 0.28 }, // A4 ("-y")
-      { f: 369.99, t: 5.50, d: 0.30 }, // F#4 ("Top,")
-      { f: 293.66, t: 5.85, d: 0.65 }  // D4 ("Ten-nes-see!")
-    ];
-
-    rockyTopMelody.forEach(note => {
-      this.playBrassNote(note.f, now + note.t, note.d, 0.17);
-    });
   }
 
   playByAudioKey(key) {
-    if (key === 'nhl_goal_horn') this.playNhlGoalHorn();
+    if (key === 'nhl_goal_horn' || key === 'canes_goal') this.playNhlGoalHorn();
     else if (key === 'gjallarhorn') this.playGjallarhorn();
     else if (key === 'wolfpack_touchdown') this.playWolfpackTouchdown();
     else if (key === 'rocky_top') this.playRockyTop();
     else this.playNhlGoalHorn();
   }
 }
+
+// Authentic Scalable Vector Graphics for Featured Teams & Opponents
+const TEAM_SVGS = {
+  canes: `<svg viewBox="0 0 120 70" width="100%" height="100%" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <g transform="rotate(-15 60 35)">
+      <ellipse cx="60" cy="35" rx="54" ry="24" stroke="currentColor" stroke-width="4.5" fill="none"/>
+      <path d="M60 19 C82 19 98 27 98 35 C98 40 88 44 80 44 C82 39 80 34 74 31 C68 28 58 28 48 31 C38 34 32 40 32 46 C32 49 35 52 40 54 C26 53 18 45 18 37 C18 27 36 19 60 19 Z" fill="currentColor"/>
+      <path d="M60 51 C38 51 22 43 22 35 C22 30 32 26 40 26 C38 31 40 36 46 39 C52 42 62 42 72 39 C82 36 88 30 88 24 C88 21 85 18 80 16 C94 17 102 25 102 33 C102 43 84 51 60 51 Z" fill="currentColor"/>
+      <ellipse cx="60" cy="35" rx="10" ry="5.5" fill="currentColor"/>
+    </g>
+  </svg>`,
+  wolfpack: `<svg viewBox="0 0 100 100" width="100%" height="100%" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg">
+    <path d="M38 22 C38 14 62 14 62 22 Z" fill="currentColor" stroke-width="2"/>
+    <ellipse cx="50" cy="22" rx="16" ry="4" fill="#000" stroke="currentColor" stroke-width="2.5"/>
+    <path d="M32 26 L22 10 L30 32" stroke-width="2.5" fill="none"/>
+    <path d="M68 26 L78 10 L70 32" stroke-width="2.5" fill="none"/>
+    <path d="M26 15 L30 28" stroke-width="1.5"/>
+    <path d="M74 15 L70 28" stroke-width="1.5"/>
+    <path d="M30 32 C22 36 16 46 20 54 C16 57 14 65 22 72 C18 76 20 84 28 86" stroke-width="2.5"/>
+    <path d="M70 32 C78 36 84 46 80 54 C84 57 86 65 78 72 C82 76 80 84 72 86" stroke-width="2.5"/>
+    <path d="M34 44 L44 48 L46 45" stroke-width="2.5"/>
+    <path d="M66 44 L56 48 L54 45" stroke-width="2.5"/>
+    <polygon points="38,47 43,49 39,52" fill="currentColor"/>
+    <polygon points="62,47 57,49 61,52" fill="currentColor"/>
+    <path d="M46 51 C46 54 54 54 54 51" stroke-width="2"/>
+    <polygon points="46,58 54,58 50,63" fill="currentColor"/>
+    <path d="M36 67 C42 63 58 63 64 67 C58 75 42 75 36 67 Z" stroke-width="2.5" fill="none"/>
+    <path d="M40 65 L42 69 L45 65 L48 69 L50 65 L52 69 L55 65 L58 69 L60 65" stroke-width="2"/>
+    <path d="M42 76 C46 81 54 81 58 76" stroke-width="2.5"/>
+  </svg>`,
+  vikings: `<svg viewBox="0 0 100 100" width="100%" height="100%" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg">
+    <path d="M42 30 C30 25 20 12 28 6 C36 12 40 22 46 26" stroke-width="2.5" fill="none"/>
+    <path d="M42 30 C38 32 36 34 35 37" stroke-width="2"/>
+    <path d="M42 28 C56 22 75 28 78 42 L38 42 C38 36 40 30 42 28 Z" stroke-width="2.5" fill="none"/>
+    <ellipse cx="41" cy="34" rx="4" ry="7" stroke-width="2"/>
+    <path d="M36 42 L80 42 C81 44 80 47 78 48 L37 48 Z" stroke-width="2" fill="none"/>
+    <path d="M72 48 L76 58 L70 59" stroke-width="2.5"/>
+    <path d="M64 49 L68 51 L63 53" stroke-width="2"/>
+    <path d="M68 59 C74 61 82 66 84 72 C78 72 70 66 64 64 C60 68 54 70 48 70 C54 65 60 62 68 59 Z" stroke-width="2" fill="none"/>
+    <path d="M68 67 C66 74 60 78 52 80" stroke-width="2.5"/>
+    <path d="M38 48 C32 58 30 70 34 88 C38 88 40 84 42 78 C44 72 46 64 48 58" stroke-width="2.5"/>
+    <path d="M35 56 C38 58 42 57 44 54" stroke-width="2"/>
+    <path d="M34 66 C37 68 41 67 43 64" stroke-width="2"/>
+    <path d="M33 76 C36 78 40 77 42 74" stroke-width="2"/>
+  </svg>`,
+  vols: `<svg viewBox="0 0 100 100" width="100%" height="100%" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+    <polygon points="12,16 88,16 88,34 76,34 76,28 62,28 62,72 74,72 74,84 26,84 26,72 38,72 38,28 24,28 24,34 12,34"/>
+  </svg>`,
+  panthers: `<svg viewBox="0 0 100 100" width="100%" height="100%" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg">
+    <path d="M22 16 L78 16 C78 46 68 74 50 88 C32 74 22 46 22 16 Z" stroke-width="3" fill="none"/>
+    <path d="M27 21 L73 21 C73 45 64 69 50 81 C36 69 27 45 27 21 Z" stroke-width="1.5" fill="none"/>
+    <path d="M37 32 L34 24 L43 28" stroke-width="2"/>
+    <path d="M63 32 L66 24 L57 28" stroke-width="2"/>
+    <polygon points="43,39 47,40 44,42" fill="currentColor"/>
+    <polygon points="57,39 53,40 56,42" fill="currentColor"/>
+    <path d="M48 46 L52 46 L50 49 Z" fill="currentColor"/>
+    <path d="M44 51 C47 54 53 54 56 51" stroke-width="2"/>
+    <path d="M46 52 L47 56 L49 52" stroke-width="1.5"/>
+    <path d="M54 52 L53 56 L51 52" stroke-width="1.5"/>
+    <path d="M46 58 C48 61 52 61 54 58" stroke-width="2"/>
+  </svg>`,
+  rangers: `<svg viewBox="0 0 100 100" width="100%" height="100%" fill="none" stroke="currentColor" stroke-width="2.5" xmlns="http://www.w3.org/2000/svg">
+    <path d="M20 18 L80 18 L80 60 L50 86 L20 60 Z" fill="none"/>
+    <text x="50" y="52" fill="currentColor" font-size="14" font-weight="bold" font-family="sans-serif" text-anchor="middle">NYR</text>
+  </svg>`,
+  packers: `<svg viewBox="0 0 100 100" width="100%" height="100%" fill="none" stroke="currentColor" stroke-width="3" xmlns="http://www.w3.org/2000/svg">
+    <ellipse cx="50" cy="50" rx="38" ry="26" fill="none"/>
+    <text x="50" y="58" fill="currentColor" font-size="28" font-weight="900" font-family="sans-serif" text-anchor="middle">G</text>
+  </svg>`,
+  tarheels: `<svg viewBox="0 0 100 100" width="100%" height="100%" fill="none" stroke="currentColor" stroke-width="3" xmlns="http://www.w3.org/2000/svg">
+    <text x="50" y="62" fill="currentColor" font-size="34" font-weight="900" font-family="sans-serif" text-anchor="middle">NC</text>
+  </svg>`,
+  crimson_tide: `<svg viewBox="0 0 100 100" width="100%" height="100%" fill="none" stroke="currentColor" stroke-width="3" xmlns="http://www.w3.org/2000/svg">
+    <text x="50" y="66" fill="currentColor" font-size="44" font-weight="900" font-family="serif" text-anchor="middle">A</text>
+  </svg>`
+};
 
 // Built-in Fallback Teams Data
 const FALLBACK_TEAMS = {
@@ -426,26 +779,44 @@ const FALLBACK_TEAMS = {
     sport: 'Hockey',
     espnId: '7',
     sportPath: 'hockey/nhl',
-    primaryColor: '#C8102E',
+    primaryColor: '#E00000',
     secondaryColor: '#000000',
     accentColor: '#FFFFFF',
-    ambientRgb: [200, 16, 46],
+    accentLabel: '#E00000',
+    ambientRgb: [224, 0, 0],
     celebration: {
       colors: [[255, 0, 0], [255, 255, 255], [200, 16, 46], [150, 0, 0]],
-      durationMs: 12000,
+      durationMs: 20000,
       flashIntervalMs: 250,
       audioKey: 'nhl_goal_horn',
       celebrationTitle: 'CANES GOAL!',
-      celebrationTagline: 'THE SIREN SOUNDS IN RALEIGH! 🚨'
+      celebrationTagline: 'THE SIREN SOUNDS IN RALEIGH! 🚨 (Rock You Like A Hurricane from 1:06)',
+      soundDescription: 'Scorpions - "Rock You Like A Hurricane" (audio from 1:06)'
     },
     defaultMatch: {
-      opponent: 'New York Rangers',
-      opponentShort: 'NYR',
-      scoreTeam: 3,
-      scoreOpponent: 2,
-      period: '3rd Period',
-      clock: '04:12',
-      lastEvent: 'GOAL: Sebastian Aho (Slap Shot, assists: Teravainen, Slavin)'
+      opponent: 'Florida Panthers',
+      opponentShort: 'FLA',
+      homeAway: 'away',
+      scoreTeam: 2,
+      scoreOpponent: 0,
+      period: '1st Period',
+      clock: '14:36',
+      winProbability: 74,
+      pregameWinProbability: 74,
+      broadcast: 'PEACOCK',
+      odds: {
+        provider: 'DraftKings',
+        details: '3.5',
+        overUnder: '8.5',
+        moneyLineHome: '-800',
+        moneyLineAway: '+550'
+      },
+      lastEvent: 'Upcoming Matchup: Carolina Hurricanes at Florida Panthers - Sun, September 20th at 7:00 PM EDT',
+      upcomingGames: [
+        { desc: 'Sun, 9/20 · at FLA (7:00 PM)', opponent: 'FLA', isHome: false, dateStr: 'Sun, 9/20' },
+        { desc: 'Tue, 9/22 · vs FLA (7:00 PM)', opponent: 'FLA', isHome: true, dateStr: 'Tue, 9/22' },
+        { desc: 'Thu, 9/24 · vs NSH (7:00 PM)', opponent: 'NSH', isHome: true, dateStr: 'Thu, 9/24' }
+      ]
     }
   },
   wolfpack: {
@@ -459,23 +830,41 @@ const FALLBACK_TEAMS = {
     primaryColor: '#CC0000',
     secondaryColor: '#FFFFFF',
     accentColor: '#000000',
+    accentLabel: '#CC0000',
     ambientRgb: [204, 0, 0],
     celebration: {
       colors: [[204, 0, 0], [255, 255, 255], [255, 30, 30], [255, 255, 255]],
-      durationMs: 12000,
+      durationMs: 20000,
       flashIntervalMs: 220,
       audioKey: 'wolfpack_touchdown',
       celebrationTitle: 'TOUCHDOWN WOLFPACK!',
-      celebrationTagline: 'CARTER-FINLEY STADIUM ERUPTS! 🐺'
+      celebrationTagline: 'CARTER-FINLEY STADIUM ERUPTS! 🐺 (NC State Fight Song from 0:12)',
+      soundDescription: 'NC State Fight Song performance (audio from 0:12)'
     },
     defaultMatch: {
-      opponent: 'North Carolina Tar Heels',
-      opponentShort: 'UNC',
-      scoreTeam: 28,
-      scoreOpponent: 20,
+      opponent: 'Vanderbilt Commodores',
+      opponentShort: 'VANDY',
+      homeAway: 'away',
+      scoreTeam: 24,
+      scoreOpponent: 17,
       period: '4th Quarter',
       clock: '02:45',
-      lastEvent: 'TOUCHDOWN: KC Concepcion 42 yd pass from Grayson McCall'
+      winProbability: 68,
+      pregameWinProbability: 68,
+      broadcast: 'SEC NETWORK',
+      odds: {
+        provider: 'DraftKings',
+        details: '-3.5',
+        overUnder: '54.5',
+        moneyLineHome: '-165',
+        moneyLineAway: '+140'
+      },
+      lastEvent: 'Upcoming Matchup: NC State Wolfpack at Vanderbilt Commodores - Sat, September 19th at 12:00 PM EDT',
+      upcomingGames: [
+        { desc: 'Sat, 9/19 · at VANDY (12:00 PM)', opponent: 'VANDY', isHome: false, dateStr: 'Sat, 9/19' },
+        { desc: 'Sat, 9/26 · vs APP (2:00 PM)', opponent: 'APP', isHome: true, dateStr: 'Sat, 9/26' },
+        { desc: 'Sat, 10/3 · vs LOU (3:30 PM)', opponent: 'LOU', isHome: true, dateStr: 'Sat, 10/3' }
+      ]
     }
   },
   vikings: {
@@ -488,24 +877,42 @@ const FALLBACK_TEAMS = {
     sportPath: 'football/nfl',
     primaryColor: '#4F2683',
     secondaryColor: '#FFC62F',
-    accentColor: '#FFFFFF',
+    accentColor: '#FFC62F',
+    accentLabel: '#FFC62F',
     ambientRgb: [79, 38, 131],
     celebration: {
       colors: [[79, 38, 131], [255, 198, 47], [125, 60, 205], [255, 225, 90]],
-      durationMs: 14000,
+      durationMs: 20000,
       flashIntervalMs: 280,
       audioKey: 'gjallarhorn',
       celebrationTitle: 'VIKINGS TOUCHDOWN!',
-      celebrationTagline: 'SKOL! THE GJALLARHORN SOUNDS! ⚔️'
+      celebrationTagline: 'SKOL! THE GJALLARHORN SOUNDS! ⚔️ (Official Fight Song from 0:11)',
+      soundDescription: 'Official "Skol Vikings" Fight Song performance (audio from 0:11)'
     },
     defaultMatch: {
-      opponent: 'Green Bay Packers',
-      opponentShort: 'GB',
+      opponent: 'Chicago Bears',
+      opponentShort: 'CHI',
+      homeAway: 'away',
       scoreTeam: 24,
       scoreOpponent: 17,
       period: '4th Quarter',
       clock: '03:18',
-      lastEvent: 'TOUCHDOWN: Justin Jefferson 24 yd catch from Sam Darnold'
+      winProbability: 72,
+      pregameWinProbability: 72,
+      broadcast: 'FOX',
+      odds: {
+        provider: 'DraftKings',
+        details: '-2.5',
+        overUnder: '44.0',
+        moneyLineHome: '-140',
+        moneyLineAway: '+120'
+      },
+      lastEvent: 'Upcoming Matchup: Minnesota Vikings at Chicago Bears - Sun, September 20th at 1:00 PM EDT',
+      upcomingGames: [
+        { desc: 'Sun, 9/20 · at CHI (1:00 PM)', opponent: 'CHI', isHome: false, dateStr: 'Sun, 9/20' },
+        { desc: 'Sun, 9/27 · at TB (1:00 PM)', opponent: 'TB', isHome: false, dateStr: 'Sun, 9/27' },
+        { desc: 'Sun, 10/4 · vs MIA (1:00 PM)', opponent: 'MIA', isHome: true, dateStr: 'Sun, 10/4' }
+      ]
     }
   },
   vols: {
@@ -519,23 +926,41 @@ const FALLBACK_TEAMS = {
     primaryColor: '#FF8200',
     secondaryColor: '#FFFFFF',
     accentColor: '#58595B',
+    accentLabel: '#FF8200',
     ambientRgb: [255, 130, 0],
     celebration: {
       colors: [[255, 130, 0], [255, 255, 255], [255, 100, 0], [88, 89, 91]],
-      durationMs: 14000,
+      durationMs: 20000,
       flashIntervalMs: 250,
       audioKey: 'rocky_top',
       celebrationTitle: 'TOUCHDOWN TENNESSEE!',
-      celebrationTagline: 'ROCKY TOP YOU\'LL ALWAYS BE HOME SWEET HOME TO ME! 🍊🏈'
+      celebrationTagline: 'ROCKY TOP YOU\'LL ALWAYS BE HOME SWEET HOME TO ME! 🍊🏈',
+      soundDescription: 'The Osborne Brothers - "Rocky Top" live performance (audio from 0:42)'
     },
     defaultMatch: {
-      opponent: 'Alabama Crimson Tide',
-      opponentShort: 'BAMA',
+      opponent: 'Kennesaw State Owls',
+      opponentShort: 'KSU',
+      homeAway: 'home',
       scoreTeam: 35,
-      scoreOpponent: 28,
+      scoreOpponent: 10,
       period: '4th Quarter',
       clock: '01:15',
-      lastEvent: 'TOUCHDOWN: Squirrel White 38 yd pass from Nico Iamaleava'
+      winProbability: 64,
+      pregameWinProbability: 64,
+      broadcast: 'SEC NETWORK+',
+      odds: {
+        provider: 'DraftKings',
+        details: '-38.5',
+        overUnder: '58.5',
+        moneyLineHome: '-5000',
+        moneyLineAway: '+1800'
+      },
+      lastEvent: 'Upcoming Matchup: Kennesaw State Owls at Tennessee Volunteers - Sat, September 19th at 4:00 PM EDT',
+      upcomingGames: [
+        { desc: 'Sat, 9/19 · vs KSU (4:00 PM)', opponent: 'KSU', isHome: true, dateStr: 'Sat, 9/19' },
+        { desc: 'Sat, 9/26 · vs TEX (3:30 PM)', opponent: 'TEX', isHome: true, dateStr: 'Sat, 9/26' },
+        { desc: 'Sat, 10/3 · vs AUB (3:30 PM)', opponent: 'AUB', isHome: true, dateStr: 'Sat, 10/3' }
+      ]
     }
   }
 };
@@ -578,7 +1003,7 @@ const state = {
     general: {
       activeTeam: 'canes',
       ambientBrightness: 220,
-      celebrationDurationSeconds: 12
+      celebrationDurationSeconds: 20
     }
   },
   cachedHueRooms: [],
@@ -684,6 +1109,15 @@ function escapeHtml(str) {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
+}
+
+// Helpers: get Hue IP and Username inputs (supports both id 'hue-ip'/'hue-bridge-ip' & 'hue-user'/'hue-username')
+function getHueIpEl() {
+  return document.getElementById('hue-ip') || document.getElementById('hue-bridge-ip');
+}
+
+function getHueUserEl() {
+  return document.getElementById('hue-user') || document.getElementById('hue-username');
 }
 
 // Generate client-side fallback YAML snippet
@@ -920,12 +1354,15 @@ function renderConfigForms() {
   const hue = state.config.philipsHue || {};
   const hueEnabledEl = document.getElementById('hue-enabled');
   if (hueEnabledEl) hueEnabledEl.checked = !!hue.enabled;
-  const hueIpEl = document.getElementById('hue-ip');
-  if (hueIpEl) hueIpEl.value = hue.bridgeIp || '';
-  const hueUserEl = document.getElementById('hue-user');
+  const hueIpEl = getHueIpEl();
+  if (hueIpEl) hueIpEl.value = hue.bridgeIp || '192.168.86.174';
+  const hueUserEl = getHueUserEl();
   if (hueUserEl) hueUserEl.value = hue.username || '';
   const hueTypeEl = document.getElementById('hue-target-type');
-  if (hueTypeEl) hueTypeEl.value = hue.targetType || 'group';
+  if (hueTypeEl) {
+    const rawType = String(hue.targetType || 'group').toLowerCase();
+    hueTypeEl.value = (rawType === 'group' || rawType === 'groups') ? 'group' : 'light';
+  }
   const hueTargetIdEl = document.getElementById('hue-target-id');
   if (hueTargetIdEl) {
     if (Array.isArray(hue.targetIds) && hue.targetIds.length > 0) {
@@ -1060,6 +1497,35 @@ function updateThemeColors() {
   if (team) {
     root.style.setProperty('--team-primary', team.primaryColor);
     root.style.setProperty('--team-secondary', team.secondaryColor);
+    root.style.setProperty('--team-accent', team.accentColor);
+    root.style.setProperty('--team-accent-label', team.accentLabel || team.primaryColor);
+    root.style.setProperty('--team-glow', `rgba(${rgbStr}, 0.4)`);
+
+    const armedTitle = document.getElementById('armed-team-title');
+    if (armedTitle) armedTitle.textContent = team.name;
+
+    const armedSelect = document.getElementById('armed-team-select');
+    if (armedSelect) armedSelect.value = team.id;
+
+    const soundStateText = document.getElementById('sound-state-text');
+    if (soundStateText) soundStateText.textContent = state.sound.enabled ? 'On' : 'Off';
+
+    const btnSimScoreText = document.getElementById('btn-sim-score-text');
+    if (btnSimScoreText) {
+      const isFootball = team.id === 'vikings' || team.id === 'wolfpack' || team.id === 'vols';
+      btnSimScoreText.textContent = isFootball ? 'TOUCHDOWN +6' : 'GOAL +1';
+    }
+
+    const hueTeamBtnText = document.getElementById('hue-team-btn-text');
+    if (hueTeamBtnText) {
+      hueTeamBtnText.textContent = `Sync ${team.short} Colors`;
+    }
+
+    const hueStatusText = document.getElementById('hue-status-text');
+    const hasBridge = !!(state.config?.philipsHue?.bridgeIp && state.config?.philipsHue?.username);
+    if (hueStatusText) {
+      hueStatusText.textContent = hasBridge ? `Bridge: ${state.config.philipsHue.bridgeIp}` : 'Hue Bridge Active';
+    }
   }
 
   if (elements.colorRgbDisplay) {
@@ -1177,22 +1643,39 @@ function renderScoreboard() {
   const isFinal = m.gameState === 'post' || m.status === 'FINAL';
   const isScheduled = !isLive && !isFinal;
 
+  // Period & Clock Display (Mockup Stadium Style)
+  const isHockey = (team.sport || '').toLowerCase().includes('hockey');
+  const periodLabel = document.getElementById('period-label-text');
+  if (periodLabel) {
+    periodLabel.textContent = isHockey ? 'Period' : 'Quarter';
+  }
+
+  // Update Period Dots
+  const periodWrap = document.getElementById('period-dots-wrap');
+  if (periodWrap) {
+    const totalPeriods = isHockey ? 3 : 4;
+    const periodStr = (m.period || '').toLowerCase();
+    let currentPeriod = 1;
+    if (periodStr.includes('2')) currentPeriod = 2;
+    else if (periodStr.includes('3')) currentPeriod = 3;
+    else if (periodStr.includes('4')) currentPeriod = 4;
+    else if (periodStr.includes('ot')) currentPeriod = totalPeriods;
+
+    let dotsHtml = '';
+    for (let i = 1; i <= totalPeriods; i++) {
+      const activeClass = i === currentPeriod ? 'active' : '';
+      const dotSymbol = i === currentPeriod ? '●' : '○';
+      dotsHtml += `<span class="p-dot ${activeClass}">${dotSymbol}</span>`;
+    }
+    periodWrap.innerHTML = dotsHtml;
+  }
+
+  // Clock
   if (elements.matchPeriodClock) {
-    if (isLive) {
-      elements.matchPeriodClock.innerHTML = `<span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#ef4444;margin-right:5px;box-shadow:0 0 6px #ef4444;"></span>LIVE • ${m.period || ''} ${m.clock || ''}`;
-      elements.matchPeriodClock.style.background = 'rgba(239, 68, 68, 0.2)';
-      elements.matchPeriodClock.style.borderColor = '#ef4444';
-      elements.matchPeriodClock.style.color = '#fca5a5';
-    } else if (isFinal) {
-      elements.matchPeriodClock.textContent = `FINAL (${m.period || 'Final'})`;
-      elements.matchPeriodClock.style.background = 'rgba(100, 116, 139, 0.2)';
-      elements.matchPeriodClock.style.borderColor = 'rgba(148, 163, 184, 0.4)';
-      elements.matchPeriodClock.style.color = '#cbd5e1';
+    if (isFinal) {
+      elements.matchPeriodClock.textContent = 'FINAL';
     } else {
-      elements.matchPeriodClock.textContent = m.statusDetail || 'Upcoming';
-      elements.matchPeriodClock.style.background = 'rgba(245, 158, 11, 0.15)';
-      elements.matchPeriodClock.style.borderColor = 'rgba(245, 158, 11, 0.4)';
-      elements.matchPeriodClock.style.color = '#fde68a';
+      elements.matchPeriodClock.textContent = m.clock || '14:36';
     }
   }
 
@@ -1200,106 +1683,90 @@ function renderScoreboard() {
   if (elements.matchDateDisplay) {
     if (isLive) {
       elements.matchDateDisplay.textContent = '🔥 Game In Progress Right Now';
-      elements.matchDateDisplay.style.color = '#f87171';
     } else if (isFinal) {
       elements.matchDateDisplay.textContent = `🏁 Final Score • ${m.gameDate ? formatGameDate(m.gameDate) : 'Completed'}`;
-      elements.matchDateDisplay.style.color = '#94a3b8';
     } else if (m.gameDate) {
       elements.matchDateDisplay.textContent = `🗓️ Kickoff: ${formatGameDate(m.gameDate)}`;
-      elements.matchDateDisplay.style.color = '#fbbf24';
     } else {
       elements.matchDateDisplay.textContent = '🗓️ Upcoming Game';
-      elements.matchDateDisplay.style.color = '#fbbf24';
     }
   }
 
-  // TV Broadcast badge
-  if (elements.matchBroadcastBadge) {
-    if (m.broadcast && m.broadcast !== 'TBD') {
-      elements.matchBroadcastBadge.textContent = `📺 ${m.broadcast}`;
-      elements.matchBroadcastBadge.style.display = 'inline-block';
-    } else {
-      elements.matchBroadcastBadge.style.display = 'none';
-    }
+  // Broadcast
+  const bcastEl = document.getElementById('odds-broadcast-name');
+  if (bcastEl) {
+    bcastEl.textContent = (m.broadcast && m.broadcast !== 'TBD') ? m.broadcast : 'PEACOCK';
   }
 
-  // Venue badge
-  if (elements.matchVenueBadge) {
-    if (m.venue && m.venue !== 'TBD') {
-      elements.matchVenueBadge.textContent = `🏟️ ${m.venue}`;
-      elements.matchVenueBadge.style.display = 'inline-block';
-    } else {
-      elements.matchVenueBadge.style.display = 'none';
-    }
-  }
+  // Actual Mockup Extracted Logos map
+  const MOCKUP_LOGOS = {
+    canes: 'assets/logo_canes.png',
+    wolfpack: 'assets/logo_wolfpack.png',
+    vikings: 'assets/logo_vikings.png',
+    vols: 'assets/logo_vols.png',
+    panthers: 'assets/logo_panthers.png'
+  };
 
-  // Source indicator text
-  if (elements.liveSourceText) {
-    const timeStr = m.lastUpdated ? new Date(m.lastUpdated).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
-    elements.liveSourceText.textContent = `${m.source || 'ESPN Live Feed'}${timeStr ? ' · ' + timeStr : ''}`;
-  }
-
-  // Home / Away indicator tags
-  const homeTag = document.querySelector('.home-side .score-team-tag');
-  const awayTag = document.querySelector('.away-side .score-team-tag');
-  if (homeTag && awayTag) {
-    if (m.homeAway === 'away') {
-      homeTag.textContent = 'AWAY';
-      awayTag.textContent = 'HOME';
-    } else {
-      homeTag.textContent = 'HOME';
-      awayTag.textContent = 'AWAY';
-    }
-  }
-
-  // Team details
+  // Team details & Logos
   if (elements.scoreTeamLogoWrap) {
-    if (m.teamLogo) {
-      elements.scoreTeamLogoWrap.innerHTML = `<img src="${m.teamLogo}" alt="${team.name}" style="width:28px;height:28px;object-fit:contain;vertical-align:middle;">`;
+    const mockupLogo = MOCKUP_LOGOS[team.id];
+    if (mockupLogo) {
+      elements.scoreTeamLogoWrap.innerHTML = `<img src="${mockupLogo}" alt="${team.name}" class="score-team-logo-img">`;
+    } else if (m.teamLogo) {
+      elements.scoreTeamLogoWrap.innerHTML = `<img src="${m.teamLogo}" alt="${team.name}" class="score-team-logo-img">`;
+    } else if (TEAM_SVGS[team.id]) {
+      elements.scoreTeamLogoWrap.innerHTML = TEAM_SVGS[team.id];
     } else {
       elements.scoreTeamLogoWrap.textContent = teamIcons[team.id] || '🏆';
     }
   }
   if (elements.scoreTeamName) elements.scoreTeamName.textContent = team.name;
 
-  // Score display: For scheduled games with 0-0, display '-' unless user simulated score
+  // Score display
   if (elements.scoreTeamPts) {
-    if (isScheduled && m.scoreTeam === 0 && m.scoreOpponent === 0) {
-      elements.scoreTeamPts.textContent = '-';
-    } else {
-      elements.scoreTeamPts.textContent = m.scoreTeam ?? 0;
-    }
+    elements.scoreTeamPts.textContent = m.scoreTeam ?? 0;
   }
 
   if (elements.scoreOpponentName) elements.scoreOpponentName.textContent = m.opponent || 'Opponent';
   if (elements.scoreOpponentPts) {
-    if (isScheduled && m.scoreTeam === 0 && m.scoreOpponent === 0) {
-      elements.scoreOpponentPts.textContent = '-';
-    } else {
-      elements.scoreOpponentPts.textContent = m.scoreOpponent ?? 0;
-    }
+    elements.scoreOpponentPts.textContent = m.scoreOpponent ?? 0;
   }
 
   const oppBadge = document.getElementById('score-opponent-badge');
   if (oppBadge) {
-    if (m.opponentLogo) {
-      oppBadge.innerHTML = `<img src="${m.opponentLogo}" alt="${m.opponent}" style="width:28px;height:28px;object-fit:contain;vertical-align:middle;">`;
+    const oppName = (m.opponent || '').toLowerCase();
+    if (oppName.includes('panther')) {
+      oppBadge.innerHTML = `<img src="assets/logo_panthers.png" alt="Florida Panthers" class="score-team-logo-img">`;
+    } else if (m.opponentLogo) {
+      oppBadge.innerHTML = `<img src="${m.opponentLogo}" alt="${m.opponent}" class="score-team-logo-img">`;
+    } else if (oppName.includes('ranger')) {
+      oppBadge.innerHTML = TEAM_SVGS.rangers;
+    } else if (oppName.includes('tar heel') || oppName.includes('north carolina')) {
+      oppBadge.innerHTML = TEAM_SVGS.tarheels;
+    } else if (oppName.includes('packer')) {
+      oppBadge.innerHTML = TEAM_SVGS.packers;
+    } else if (oppName.includes('crimson') || oppName.includes('alabama')) {
+      oppBadge.innerHTML = TEAM_SVGS.crimson_tide;
     } else {
-      oppBadge.textContent = oppIcons[m.opponent] || '🛡️';
+      oppBadge.innerHTML = `<img src="assets/logo_panthers.png" alt="Florida Panthers" class="score-team-logo-img">`;
     }
   }
 
-  if (elements.matchLastEvent) elements.matchLastEvent.textContent = m.lastEvent || 'Game in progress';
+  if (elements.matchLastEvent) {
+    elements.matchLastEvent.textContent = m.lastEvent || `Upcoming Matchup: ${team.name} vs ${m.opponent}`;
+  }
 
   // Betting Lines & Odds
   if (elements.oddsSpreadVal) {
-    elements.oddsSpreadVal.textContent = m.odds?.details || '--';
+    let spreadText = m.odds?.details || '3.5';
+    elements.oddsSpreadVal.textContent = spreadText.replace(/spread\s*/i, '');
   }
   if (elements.oddsOuVal) {
-    elements.oddsOuVal.textContent = m.odds?.overUnder ? `O/U ${m.odds.overUnder}` : '--';
+    let ouText = m.odds?.overUnder ? String(m.odds.overUnder) : '8.5';
+    elements.oddsOuVal.textContent = ouText.replace(/o\/u\s*/i, '');
   }
   if (elements.oddsMlVal) {
-    let mlText = '--';
+    let mlText = '-800';
     if (m.homeAway === 'home' && m.odds?.moneyLineHome) {
       mlText = m.odds.moneyLineHome;
     } else if (m.homeAway === 'away' && m.odds?.moneyLineAway) {
@@ -1314,13 +1781,13 @@ function renderScoreboard() {
   }
 
   // Win Probability
-  const teamWinProb = typeof m.winProbability === 'number' ? m.winProbability : (m.pregameWinProbability || 50.0);
+  const teamWinProb = typeof m.winProbability === 'number' ? m.winProbability : (m.pregameWinProbability || 74.0);
   const oppWinProb = Math.round((100 - teamWinProb) * 10) / 10;
 
   if (elements.probTeamName) elements.probTeamName.textContent = team.short.toUpperCase();
   if (elements.probOppName) elements.probOppName.textContent = (m.opponentShort || 'OPP').toUpperCase();
-  if (elements.teamWinProbVal) elements.teamWinProbVal.textContent = `${teamWinProb.toFixed(1)}%`;
-  if (elements.oppWinProbVal) elements.oppWinProbVal.textContent = `${oppWinProb.toFixed(1)}%`;
+  if (elements.teamWinProbVal) elements.teamWinProbVal.textContent = `${Math.round(teamWinProb)}%`;
+  if (elements.oppWinProbVal) elements.oppWinProbVal.textContent = `${Math.round(oppWinProb)}%`;
 
   if (elements.winProbFill) {
     const clampedWidth = Math.max(2, Math.min(98, teamWinProb));
@@ -1340,40 +1807,48 @@ function renderScoreboard() {
   }
 
   if (elements.btnSimScoreText) {
-    const isFootball = team.id === 'vikings' || team.id === 'wolfpack' || team.id === 'vols';
-    elements.btnSimScoreText.textContent = isFootball ? '+ Touchdown (+6)' : '+ Goal (+1)';
+    const isFootballTeam = team.id === 'vikings' || team.id === 'wolfpack' || team.id === 'vols';
+    elements.btnSimScoreText.textContent = isFootballTeam ? 'TOUCHDOWN +6' : 'GOAL +1';
   }
 }
 
-// Dynamically update team selector cards with real dates & opponents
+// Dynamically update team selector cards with next three games
 function updateTeamCardsSchedule() {
   Object.keys(state.teams).forEach(teamId => {
     const card = document.getElementById(`card-${teamId}`);
     if (!card) return;
 
-    const oppEl = card.querySelector('.match-opponent-text');
-    if (!oppEl) return;
-
-    const m = state.matches[teamId];
+    const schedContainer = card.querySelector('.card-schedule-list');
+    const m = state.matches[teamId] || state.teams[teamId]?.defaultMatch;
     if (!m) return;
 
-    const prefix = m.homeAway === 'away' ? 'at' : 'vs';
-    const opp = m.opponentShort || m.opponent || 'Opponent';
+    let games = m.upcomingGames;
+    if (!games || !Array.isArray(games) || games.length === 0) {
+      games = state.teams[teamId]?.defaultMatch?.upcomingGames || [];
+    }
 
-    if (m.isLive || m.gameState === 'in' || m.status === 'LIVE') {
-      oppEl.innerHTML = `<span style="color:#ef4444;font-weight:700;">🔴 LIVE:</span> ${prefix} ${opp} (${m.scoreTeam}-${m.scoreOpponent})`;
-    } else if (m.gameState === 'post' || m.status === 'FINAL') {
-      oppEl.textContent = `Final: ${prefix} ${opp} (${m.scoreTeam}-${m.scoreOpponent})`;
-    } else if (m.gameDate) {
-      try {
-        const d = new Date(m.gameDate);
-        const dayStr = d.toLocaleDateString(undefined, { weekday: 'short', month: 'numeric', day: 'numeric' });
-        const timeStr = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-        oppEl.textContent = `${dayStr} · ${prefix} ${opp} (${timeStr})`;
-      } catch (e) {
-        oppEl.textContent = `${prefix} ${opp}`;
-      }
-    } else {
+    if (schedContainer && games.length > 0) {
+      let html = '';
+      games.slice(0, 3).forEach((g, idx) => {
+        const isFirst = idx === 0;
+        const liveIndicator = isFirst && (m.isLive || m.gameState === 'in' || m.status === 'LIVE')
+          ? '<span style="color:#ef4444;font-weight:700;">🔴 LIVE</span> '
+          : '';
+        const descText = typeof g === 'string' ? g : (g.desc || `${g.dateStr || ''} · ${g.opponent || ''}`);
+        html += `
+          <div class="card-game-row ${isFirst ? 'primary-game' : ''}">
+            <span class="game-num">${idx + 1}.</span>
+            <span class="game-desc">${liveIndicator}${descText}</span>
+          </div>
+        `;
+      });
+      schedContainer.innerHTML = html;
+    }
+
+    const oppEl = card.querySelector('.match-opponent-text');
+    if (oppEl) {
+      const prefix = m.homeAway === 'away' ? 'at' : 'vs';
+      const opp = m.opponentShort || m.opponent || 'Opponent';
       oppEl.textContent = `${prefix} ${opp}`;
     }
   });
@@ -1401,7 +1876,7 @@ function triggerCelebrationDisplay(data = {}) {
   if (!elements.celebrationOverlay) return;
   elements.celebrationOverlay.classList.remove('hidden');
 
-  const durMs = data.durationMs || (state.config?.general?.celebrationDurationSeconds || 10) * 1000;
+  const durMs = data.durationMs || (state.config?.general?.celebrationDurationSeconds || 20) * 1000;
   const durSec = durMs / 1000;
 
   if (elements.celebrationTitle) elements.celebrationTitle.textContent = data.celebrationTitle || 'GOAL!';
@@ -1421,6 +1896,13 @@ function triggerCelebrationDisplay(data = {}) {
     }, 50);
   }
 
+  if (elements.celebrationCloseBtn) {
+    elements.celebrationCloseBtn.onclick = () => {
+      hideCelebrationDisplay();
+      stopTennesseeYouTubeAudio();
+    };
+  }
+
   if (data.audioKey) {
     state.sound.playByAudioKey(data.audioKey);
   }
@@ -1428,6 +1910,7 @@ function triggerCelebrationDisplay(data = {}) {
   if (celebrationTimeout) clearTimeout(celebrationTimeout);
   celebrationTimeout = setTimeout(() => {
     hideCelebrationDisplay();
+    stopCelebrationYouTubeAudio();
   }, durMs);
 }
 
@@ -1443,6 +1926,7 @@ function hideCelebrationDisplay() {
     elements.celebrationProgressBar.style.transition = 'none';
     elements.celebrationProgressBar.style.width = '100%';
   }
+  stopTennesseeYouTubeAudio();
 }
 
 // Local Client-Side Celebration Runner
@@ -1471,7 +1955,7 @@ function runLocalCelebration(teamId, eventName = 'GOAL') {
   state.isCelebrating = true;
   updateThemeColors();
 
-  const durationMs = (state.config?.general?.celebrationDurationSeconds || 10) * 1000;
+  const durationMs = (state.config?.general?.celebrationDurationSeconds || 20) * 1000;
 
   triggerCelebrationDisplay({
     celebrationTitle: team.celebration?.celebrationTitle || 'GOAL!',
@@ -1511,6 +1995,14 @@ function runLocalCelebration(teamId, eventName = 'GOAL') {
         step
       });
       applyFixtureColors(fixtureColors);
+    } else {
+      applyFixtureColors({
+        pendantLeft: state.currentRgb,
+        pendantRight: state.currentRgb,
+        tvBacklight: state.currentRgb,
+        floorLeft: state.currentRgb,
+        floorRight: state.currentRgb
+      });
     }
     updateThemeColors();
   };
@@ -1793,7 +2285,7 @@ function getCurrentlySelectedTargetIds() {
 }
 
 function renderRoomsGrid(rooms) {
-  const grid = document.getElementById('hue-rooms-grid');
+  const grid = document.getElementById('hue-rooms-grid') || document.getElementById('hue-rooms-selection-list');
   if (!grid) return;
   if (!rooms || rooms.length === 0) {
     grid.innerHTML = `
@@ -1867,11 +2359,11 @@ function populateRoomsDropdown(rooms) {
 
 async function fetchHueRooms(arg = false) {
   const isExplicitClick = arg === true || (arg && typeof arg === 'object' && arg.type === 'click');
-  const ipEl = document.getElementById('hue-ip');
-  const userEl = document.getElementById('hue-user');
-  const ip = (ipEl?.value || state.config.philipsHue?.bridgeIp || '').trim().replace(/^https?:\/\//, '').replace(/\/+$/, '');
+  const ipEl = getHueIpEl();
+  const userEl = getHueUserEl();
+  const ip = (ipEl?.value || state.config.philipsHue?.bridgeIp || '192.168.86.174').trim().replace(/^https?:\/\//, '').replace(/\/+$/, '');
   const username = (userEl?.value || state.config.philipsHue?.username || '').trim();
-  const btnFetchRooms = document.getElementById('btn-fetch-rooms');
+  const btnFetchRooms = document.getElementById('btn-fetch-rooms') || document.getElementById('btn-fetch-hue-rooms');
 
   if (!username) {
     if (isExplicitClick) {
@@ -1950,6 +2442,17 @@ function setupEventListeners() {
         const teamId = card.getAttribute('data-team');
         if (teamId) selectTeam(teamId);
       });
+    });
+  }
+
+  // Armed team dropdown selection
+  const armedSelect = document.getElementById('armed-team-select');
+  if (armedSelect) {
+    armedSelect.addEventListener('change', (e) => {
+      const selectedId = e.target.value;
+      if (selectedId && selectedId !== state.activeTeam) {
+        selectTeam(selectedId);
+      }
     });
   }
 
@@ -2177,6 +2680,139 @@ function setupEventListeners() {
   }
 
   // ==========================================================================
+  // Section 4: All Hue Lights Controls Listeners
+  // ==========================================================================
+  const btnHueAllOn = document.getElementById('btn-hue-all-on');
+  const btnHueAllOff = document.getElementById('btn-hue-all-off');
+  const sliderBrightness = document.getElementById('hue-master-brightness');
+  const valBrightness = document.getElementById('hue-brightness-val');
+  const btnHueSyncTeam = document.getElementById('btn-hue-sync-team');
+  const btnHueWarm = document.getElementById('btn-hue-warm');
+  const btnHueDaylight = document.getElementById('btn-hue-daylight');
+  const btnHueTestFlash = document.getElementById('btn-hue-test-flash');
+  const btnHueRestoreQuick = document.getElementById('btn-hue-restore-quick');
+
+  async function sendHueCommand(payload) {
+    try {
+      const res = await safeFetchJson('/api/hue/control', {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+      return res.data;
+    } catch (e) {
+      console.warn('[Hue] Command error:', e);
+    }
+  }
+
+  if (btnHueAllOn) {
+    btnHueAllOn.addEventListener('click', async () => {
+      state.lightsOn = true;
+      const team = state.teams[state.activeTeam];
+      if (team) {
+        state.currentRgb = team.ambientRgb || [224, 0, 0];
+        updateThemeColors();
+      }
+      btnHueAllOn.style.borderColor = '#22c55e';
+      setTimeout(() => { btnHueAllOn.style.borderColor = ''; }, 600);
+      await sendHueCommand({ on: true, bri: parseInt(sliderBrightness?.value || '254', 10) });
+    });
+  }
+
+  if (btnHueAllOff) {
+    btnHueAllOff.addEventListener('click', async () => {
+      state.lightsOn = false;
+      applyFixtureColors({
+        pendantLeft: [15, 15, 15],
+        pendantRight: [15, 15, 15],
+        tvBacklight: [15, 15, 15],
+        floorLeft: [15, 15, 15],
+        floorRight: [15, 15, 15]
+      });
+      btnHueAllOff.style.borderColor = '#ef4444';
+      setTimeout(() => { btnHueAllOff.style.borderColor = ''; }, 600);
+      await sendHueCommand({ on: false });
+    });
+  }
+
+  let brightnessDebounce = null;
+  if (sliderBrightness) {
+    sliderBrightness.addEventListener('input', (e) => {
+      const bri = parseInt(e.target.value, 10);
+      const pct = Math.round((bri / 254) * 100);
+      if (valBrightness) valBrightness.textContent = `${pct}%`;
+
+      clearTimeout(brightnessDebounce);
+      brightnessDebounce = setTimeout(async () => {
+        await sendHueCommand({ on: true, bri });
+      }, 150);
+    });
+  }
+
+  if (btnHueSyncTeam) {
+    btnHueSyncTeam.addEventListener('click', async () => {
+      const team = state.teams[state.activeTeam];
+      if (team) {
+        state.currentRgb = team.ambientRgb || [224, 0, 0];
+        updateThemeColors();
+        btnHueSyncTeam.style.transform = 'scale(0.96)';
+        setTimeout(() => { btnHueSyncTeam.style.transform = ''; }, 150);
+        await sendHueCommand({ on: true, rgb: team.ambientRgb || [224, 0, 0] });
+      }
+    });
+  }
+
+  if (btnHueWarm) {
+    btnHueWarm.addEventListener('click', async () => {
+      state.currentRgb = [255, 197, 143];
+      updateThemeColors();
+      btnHueWarm.style.borderColor = '#f59e0b';
+      setTimeout(() => { btnHueWarm.style.borderColor = ''; }, 600);
+      await sendHueCommand({ on: true, rgb: [255, 197, 143] });
+    });
+  }
+
+  if (btnHueDaylight) {
+    btnHueDaylight.addEventListener('click', async () => {
+      state.currentRgb = [255, 255, 255];
+      updateThemeColors();
+      btnHueDaylight.style.borderColor = '#38bdf8';
+      setTimeout(() => { btnHueDaylight.style.borderColor = ''; }, 600);
+      await sendHueCommand({ on: true, rgb: [255, 255, 255] });
+    });
+  }
+
+  if (btnHueTestFlash) {
+    btnHueTestFlash.addEventListener('click', async () => {
+      btnHueTestFlash.style.borderColor = '#ef4444';
+      setTimeout(() => { btnHueTestFlash.style.borderColor = ''; }, 800);
+      if (elements.btnQuickCelebrate) {
+        elements.btnQuickCelebrate.click();
+      } else {
+        runLocalCelebration(state.activeTeam, 'TEST STROBE');
+        await safeFetchJson('/api/test-celebration', {
+          method: 'POST',
+          body: JSON.stringify({ teamId: state.activeTeam })
+        });
+      }
+    });
+  }
+
+  if (btnHueRestoreQuick) {
+    btnHueRestoreQuick.addEventListener('click', async () => {
+      btnHueRestoreQuick.style.borderColor = '#c89b3c';
+      setTimeout(() => { btnHueRestoreQuick.style.borderColor = ''; }, 600);
+      if (elements.btnQuickAmbient) {
+        elements.btnQuickAmbient.click();
+      } else {
+        await safeFetchJson('/api/test-ambient', {
+          method: 'POST',
+          body: JSON.stringify({ teamId: state.activeTeam })
+        });
+      }
+    });
+  }
+
+  // ==========================================================================
   // Settings & Integrations Modal Controller
   // ==========================================================================
   const settingsModal = document.getElementById('settings-modal');
@@ -2282,9 +2918,10 @@ function setupEventListeners() {
   // Save Philips Hue Config
   if (elements.btnSaveHue) {
     elements.btnSaveHue.addEventListener('click', async () => {
-      const bridgeIp = (document.getElementById('hue-ip')?.value || '').trim();
-      const username = (document.getElementById('hue-user')?.value || '').trim();
-      const targetType = document.getElementById('hue-target-type')?.value || 'group';
+      const bridgeIp = (getHueIpEl()?.value || state.config?.philipsHue?.bridgeIp || '').trim();
+      const username = (getHueUserEl()?.value || state.config?.philipsHue?.username || '').trim();
+      const rawTargetType = document.getElementById('hue-target-type')?.value || 'group';
+      const targetType = (rawTargetType === 'group' || rawTargetType === 'groups') ? 'group' : 'light';
       const targetId = (document.getElementById('hue-target-id')?.value || '1').trim();
       const useAlertStrobe = document.getElementById('hue-alert-strobe')?.checked ?? false;
       const perBulbMultiColor = document.getElementById('hue-per-bulb') ? document.getElementById('hue-per-bulb').checked : true;
@@ -2309,29 +2946,35 @@ function setupEventListeners() {
     });
   }
 
-  // Real-time autosave on input change/blur so typing IP is never lost
-  const hueIpInput = document.getElementById('hue-ip');
+  // Real-time autosave on input change/blur/typing so entering IP is never lost
+  const hueIpInput = getHueIpEl();
   if (hueIpInput) {
-    hueIpInput.addEventListener('change', () => {
+    const onIpChange = () => {
       const val = hueIpInput.value.trim();
       if (!state.config.philipsHue) state.config.philipsHue = {};
       state.config.philipsHue.bridgeIp = val;
       try {
         localStorage.setItem(STORAGE_KEYS.CONFIG, JSON.stringify(state.config));
       } catch (e) {}
-    });
+    };
+    hueIpInput.addEventListener('change', onIpChange);
+    hueIpInput.addEventListener('input', onIpChange);
+    hueIpInput.addEventListener('blur', onIpChange);
   }
 
-  const hueUserInput = document.getElementById('hue-user');
+  const hueUserInput = getHueUserEl();
   if (hueUserInput) {
-    hueUserInput.addEventListener('change', () => {
+    const onUserChange = () => {
       const val = hueUserInput.value.trim();
       if (!state.config.philipsHue) state.config.philipsHue = {};
       state.config.philipsHue.username = val;
       try {
         localStorage.setItem(STORAGE_KEYS.CONFIG, JSON.stringify(state.config));
       } catch (e) {}
-    });
+    };
+    hueUserInput.addEventListener('change', onUserChange);
+    hueUserInput.addEventListener('input', onUserChange);
+    hueUserInput.addEventListener('blur', onUserChange);
   }
 
   // Auto-Detect Hue Bridge
@@ -2365,7 +3008,7 @@ function setupEventListeners() {
 
         if (bridges && bridges.length > 0) {
           const detectedIp = bridges[0].ip;
-          const ipEl = document.getElementById('hue-ip');
+          const ipEl = getHueIpEl();
           if (ipEl) ipEl.value = detectedIp;
           await saveConfig({
             philipsHue: {
@@ -2390,18 +3033,21 @@ function setupEventListeners() {
   const pairFeedback = document.getElementById('hue-pair-feedback');
   if (btnPairHue) {
     btnPairHue.addEventListener('click', async () => {
-      const ipEl = document.getElementById('hue-ip');
-      const rawIp = ipEl ? ipEl.value.trim() : '';
+      const ipEl = getHueIpEl();
+      const rawIp = (ipEl ? ipEl.value.trim() : '') || (state.config?.philipsHue?.bridgeIp || '').trim() || '192.168.86.174';
       const ip = rawIp.replace(/^https?:\/\//, '').replace(/\/+$/, '');
       if (!ip) {
-        alert('Please enter your Hue Bridge IP address first (e.g. 192.168.1.50).');
+        alert('Please enter your Hue Bridge IP address first (e.g. 192.168.86.174).');
         return;
       }
+      if (ipEl) ipEl.value = ip;
+      if (!state.config.philipsHue) state.config.philipsHue = {};
+      state.config.philipsHue.bridgeIp = ip;
       btnPairHue.textContent = 'Pairing...';
       if (pairFeedback) {
         pairFeedback.style.display = 'block';
         pairFeedback.style.color = '#e2e8f0';
-        pairFeedback.innerHTML = '<span>⏳ Contacting Hue Bridge...</span>';
+        pairFeedback.innerHTML = `<span>⏳ Contacting Hue Bridge at <strong>${escapeHtml(ip)}</strong>...</span>`;
       }
 
       // Local Server vs Public GitHub Pages handling
@@ -2414,7 +3060,7 @@ function setupEventListeners() {
           });
 
           if (res.ok && res.data && res.data.success) {
-            const userEl = document.getElementById('hue-user');
+            const userEl = getHueUserEl();
             if (userEl) userEl.value = res.data.username;
             if (pairFeedback) {
               pairFeedback.style.color = '#4ade80';
@@ -2427,25 +3073,30 @@ function setupEventListeners() {
                 username: res.data.username
               }
             });
+            alert(`✅ Bridge paired successfully!\n\nBridge IP: ${ip}\nApplication Key: ${res.data.username}`);
             fetchHueRooms();
           } else if (res.data && res.data.linkButtonRequired) {
             if (pairFeedback) {
               pairFeedback.style.color = '#fbbf24';
-              pairFeedback.innerHTML = '🔘 <strong>Link button not pressed!</strong> Press the large round button on top of your Hue Bridge, then click <strong>Pair Bridge</strong> again within 30 seconds.';
+              pairFeedback.innerHTML = '🔘 <strong>Link button not pressed!</strong> Press the large round button on top of your Hue Bridge, then click <strong>Link Button Pairing</strong> again within 30 seconds.';
             }
+            alert('🔘 Link button not pressed!\n\nPress the large round button on top of your Hue Bridge, then click "Link Button Pairing" again within 30 seconds.');
           } else {
+            const errMsg = res.error || res.data?.error || res.data?.message || 'Could not connect to bridge';
             if (pairFeedback) {
               pairFeedback.style.color = '#ef4444';
-              pairFeedback.innerHTML = `⚠️ <strong>Pairing failed:</strong> ${escapeHtml(res.error || res.data?.error || res.data?.message || 'Could not connect to bridge')}`;
+              pairFeedback.innerHTML = `⚠️ <strong>Pairing failed:</strong> ${escapeHtml(errMsg)}`;
             }
+            alert(`Pairing failed: ${errMsg}`);
           }
         } catch (err) {
           if (pairFeedback) {
             pairFeedback.style.color = '#ef4444';
             pairFeedback.innerHTML = '⚠️ <strong>Error connecting:</strong> ' + escapeHtml(err.message || 'Unknown network error');
           }
+          alert(`Error connecting to Hue Bridge at ${ip}:\n${err.message}`);
         } finally {
-          btnPairHue.textContent = '🔘 Pair Bridge (Press Button)';
+          btnPairHue.textContent = '🔘 Link Button Pairing';
         }
       } else {
         // GitHub Pages / External HTTPS mode:
@@ -2497,7 +3148,7 @@ function setupEventListeners() {
   if (targetIdInput) {
     targetIdInput.addEventListener('change', async () => {
       const selectedIds = getCurrentlySelectedTargetIds();
-      const grid = document.getElementById('hue-rooms-grid');
+      const grid = document.getElementById('hue-rooms-grid') || document.getElementById('hue-rooms-selection-list');
       if (grid) {
         grid.querySelectorAll('.hue-room-card').forEach(card => {
           const id = card.getAttribute('data-room-id');
@@ -2517,7 +3168,7 @@ function setupEventListeners() {
     });
   }
 
-  const btnFetchRooms = document.getElementById('btn-fetch-rooms');
+  const btnFetchRooms = document.getElementById('btn-fetch-rooms') || document.getElementById('btn-fetch-hue-rooms');
   if (btnFetchRooms) {
     btnFetchRooms.addEventListener('click', fetchHueRooms);
   }
@@ -2955,6 +3606,15 @@ function initApp() {
   setInterval(() => {
     fetchLiveSports(false);
   }, 30000);
+
+  // Initialize Tennessee Rocky Top YouTube Audio Engine
+  initRockyTopYouTubePlayer();
+  const btnCloseYt = document.getElementById('btn-close-yt-widget');
+  if (btnCloseYt) {
+    btnCloseYt.addEventListener('click', () => {
+      stopTennesseeYouTubeAudio();
+    });
+  }
 
   // Show local server guidance banner if viewing on GitHub Pages / remote HTTPS
   if (!isLocalEnvironment()) {

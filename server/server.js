@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TEAMS, DEFAULT_USER_CONFIG } from './config.js';
-import { LightService } from './lightService.js';
+import { LightService, rgbToXy } from './lightService.js';
 import { EspnService } from './espnService.js';
 
 // Philips Hue Bridge uses internal self-signed TLS certificates on local private LAN
@@ -213,8 +213,8 @@ function generateHomeAssistantYaml(config) {
 `;
 }
 
-// HTTP Server
-const server = http.createServer(async (req, res) => {
+// HTTP Server Request Handler
+async function handleRequest(req, res) {
   const parsedUrl = new URL(req.url, `http://${req.headers.host}`);
   const pathname = parsedUrl.pathname;
 
@@ -458,6 +458,28 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // POST /api/hue/control - Direct Control of all configured Hue Lights
+  if (pathname === '/api/hue/control' && req.method === 'POST') {
+    try {
+      const body = await parseJsonBody(req);
+      const payload = {};
+      if (typeof body.on === 'boolean') payload.on = body.on;
+      if (typeof body.bri === 'number') payload.bri = Math.round(body.bri);
+      if (Array.isArray(body.rgb)) {
+        payload.xy = rgbToXy(body.rgb[0], body.rgb[1], body.rgb[2]);
+      } else if (Array.isArray(body.xy)) {
+        payload.xy = body.xy;
+      }
+      if (body.transitiontime !== undefined) payload.transitiontime = body.transitiontime;
+      if (body.alert) payload.alert = body.alert;
+
+      const result = await lightService.dispatchToHue(payload);
+      return sendJson(res, 200, { success: true, result });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err.message });
+    }
+  }
+
   // GET /api/config
 
   if (pathname === '/api/config' && req.method === 'GET') {
@@ -515,15 +537,26 @@ const server = http.createServer(async (req, res) => {
 
   // Serve static files
   return serveStatic(req, res, pathname);
-});
+}
+
+const server = http.createServer(handleRequest);
 
 let PORT = parseInt(process.env.PORT, 10) || 3300;
+let altServer = null;
 
 function startServer(portToTry) {
   server.listen(portToTry, '0.0.0.0', () => {
     console.log(`\n🏒 Game Day Lights Server running at: http://localhost:${portToTry}`);
     console.log(`📡 Inbound Webhook endpoint: http://localhost:${portToTry}/api/webhooks/score`);
-    console.log(`📡 ESPN Webhook endpoint:    http://localhost:${portToTry}/api/webhooks/espn\n`);
+    console.log(`📡 ESPN Webhook endpoint:    http://localhost:${portToTry}/api/webhooks/espn`);
+
+    if (portToTry !== 3000 && !altServer) {
+      altServer = http.createServer(handleRequest);
+      altServer.on('error', () => { /* Port 3000 busy or in use, ignore gracefully */ });
+      altServer.listen(3000, '0.0.0.0', () => {
+        console.log(`🌐 Also accessible at: http://localhost:3000`);
+      });
+    }
   });
 }
 

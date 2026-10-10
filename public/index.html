@@ -29,361 +29,365 @@
     </div>
   </div>
 
-  <!-- App Container -->
+  <!-- App Container (Constrained Width matching mockup proportions) -->
   <div class="app-layout">
-    <!-- Header -->
+    <!-- Header: Mockup Brand & Controls -->
     <header class="app-header">
-      <div class="header-brand">
-        <div class="brand-icon-wrapper">
-          <span class="brand-bulb-indicator" id="header-bulb-indicator"></span>
-          <svg class="brand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M9 18h6m-4 3h2m-5-6a7 7 0 1 1 8 0c0 2-1 3-1 4H10c0-1-1-2-1-4z" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-        </div>
-        <div class="brand-text">
-          <div class="brand-title">GAME DAY <span class="accent-text">LIGHTS</span></div>
-          <div class="brand-subtitle">Hue & Home Assistant Sync</div>
-        </div>
+      <!-- Left: Actual GAME DAY! hue Logo from Mockup -->
+      <div class="header-brand-wrap">
+        <img src="assets/logo_brand.png" alt="GAME DAY! hue" class="brand-logo-img">
       </div>
 
-      <!-- Quick Status & Controls -->
+      <!-- Right: Action Buttons & Controls -->
       <div class="header-controls">
-        <div class="status-indicator" id="system-status-indicator" onclick="openSettingsModal()" style="cursor: pointer;" title="Configure Philips Hue Bridge, Rooms & Settings">
-          <span class="status-dot pulsing"></span>
-          <span class="status-label" id="status-label">Lights Armed & Synced</span>
+        <!-- Armed Dropdown Pill -->
+        <div class="armed-dropdown-pill" id="system-status-indicator" title="Click to select armed team">
+          <span class="armed-dot pulsing" id="armed-status-dot"></span>
+          <span class="armed-text">Lights Armed: <strong id="armed-team-title">Carolina Hurricanes</strong></span>
+          <span class="armed-caret">▼</span>
+          <select id="armed-team-select" class="armed-hidden-select" aria-label="Arm Team for Smart Lights">
+            <option value="canes">Carolina Hurricanes</option>
+            <option value="wolfpack">NC State Wolfpack</option>
+            <option value="vikings">Minnesota Vikings</option>
+            <option value="vols">Tennessee Volunteers</option>
+          </select>
+          <span id="status-label" style="display: none;">Lights Armed: Carolina Hurricanes</span>
         </div>
 
-        <button id="btn-master-system-toggle" class="btn btn-master-system system-active" title="Toggle Light Flashing (Active vs Standby/Away mode)">
-          <span class="system-power-dot"></span>
-          <span id="master-system-label" class="btn-text">System Active</span>
+        <!-- Sound Toggle Button -->
+        <button id="btn-sound-toggle" class="header-pill-btn btn-gold" title="Toggle Celebration Audio">
+          <span class="btn-text-wrap">Sound: <span id="sound-state-text">On</span></span>
+          <span id="sound-icon" class="btn-icon">🔊</span>
+          <span id="sound-label" style="display:none;">Sound ON</span>
         </button>
 
-        <button id="btn-sound-toggle" class="btn btn-secondary btn-icon" title="Toggle Celebration Audio">
-          <span id="sound-icon">🔊</span>
-          <span id="sound-label" class="btn-text">Sound ON</span>
+        <!-- Restore Lights Button -->
+        <button id="btn-quick-ambient" class="header-pill-btn btn-gold" title="Restore your lights to their normal previous state">
+          <span class="btn-text-wrap">Restore Lights</span>
+          <span class="btn-icon">↺</span>
         </button>
 
-        <button id="btn-quick-celebrate" class="btn btn-primary glow-button">
-          <span>⚡ Test Goal Celebration</span>
+        <!-- Setup & Settings Button -->
+        <button id="btn-open-settings" class="header-pill-btn btn-dark" title="Configure Philips Hue Bridge, Rooms & Settings" onclick="openSettingsModal()">
+          <span class="btn-text-wrap">Setup & Settings</span>
+          <span class="btn-icon">⚙</span>
         </button>
 
-        <button id="btn-quick-ambient" class="btn btn-secondary" title="Restore your lights to their normal previous state">
-          <span>🔄 Restore Lights</span>
+        <!-- Hidden master system button to preserve event listener & state in app.js -->
+        <button id="btn-master-system-toggle" style="display:none;" class="system-active">
+          <span id="master-system-label">System Active</span>
         </button>
-
-        <button id="btn-open-settings" class="btn btn-secondary btn-icon" title="Configure Philips Hue Bridge, Rooms & Settings" onclick="openSettingsModal()">
-          <span>⚙️</span>
-          <span class="btn-text">Setup & Settings</span>
-        </button>
+        <button id="btn-quick-celebrate" style="display:none;">Test Goal</button>
+        <span id="header-bulb-indicator" style="display:none;"></span>
       </div>
     </header>
 
-    <!-- Main Content Area -->
+    <!-- Main Content -->
     <main class="main-content">
-      <!-- Section 1: Team / Match Selector -->
-      <section class="section-team-selector">
+      <!-- Section 1: Team Selection Cards (4 Columns) -->
+      <section class="section-team-cards">
         <div class="teams-grid" id="teams-grid">
           <!-- Carolina Hurricanes Card -->
           <div class="team-card active" data-team="canes" id="card-canes">
-            <div class="team-card-header">
-              <span class="league-pill">NHL • HOCKEY</span>
-              <span class="active-badge">ACTIVE MATCH</span>
+            <div class="card-active-pill">
+              <span class="radio-symbol">◎</span> ACTIVE
             </div>
-            <div class="team-logo-area">
-              <div class="team-icon-circle canes-bg">
-                <span class="team-symbol">🌀</span>
+            <div class="card-header-row">
+              <div class="card-logo-wrap" id="card-logo-canes">
+                <img src="assets/logo_canes_card.png" alt="Hurricanes" class="card-logo-img">
               </div>
-              <div class="team-meta">
-                <h3 class="team-name">Carolina Hurricanes</h3>
-                <div class="match-opponent-text">vs New York Rangers</div>
+              <h3 class="card-team-name">Hurricanes</h3>
+            </div>
+            <div class="card-schedule-list" id="card-schedule-canes">
+              <div class="card-game-row primary-game">
+                <span class="game-num">1.</span>
+                <span class="game-desc">Sun, 9/20 · at FLA (7:00 PM)</span>
+              </div>
+              <div class="card-game-row">
+                <span class="game-num">2.</span>
+                <span class="game-desc">Tue, 9/22 · vs FLA (7:00 PM)</span>
+              </div>
+              <div class="card-game-row">
+                <span class="game-num">3.</span>
+                <span class="game-desc">Thu, 9/24 · vs NSH (7:00 PM)</span>
               </div>
             </div>
-            <div class="team-color-strip">
-              <span class="color-dot" style="background: #C8102E;" title="Storm Red"></span>
-              <span class="color-dot" style="background: #000000; border: 1px solid #444;" title="Black"></span>
-              <span class="color-dot" style="background: #FFFFFF;" title="White"></span>
-            </div>
-            <div class="team-celebration-preview">
-              <span class="preview-tag">CELEBRATION:</span>
-              <span class="preview-effect">🚨 Red Siren Flash + Horn</span>
-            </div>
+            <span class="match-opponent-text" id="card-sub-canes" style="display:none;">Sun, 9/20 - at FLA (7:00 PM)</span>
           </div>
 
           <!-- NC State Wolfpack Card -->
           <div class="team-card" data-team="wolfpack" id="card-wolfpack">
-            <div class="team-card-header">
-              <span class="league-pill">NCAA • FOOTBALL</span>
-              <span class="active-badge">ACTIVE MATCH</span>
+            <div class="card-active-pill">
+              <span class="radio-symbol">◎</span> ACTIVE
             </div>
-            <div class="team-logo-area">
-              <div class="team-icon-circle wolfpack-bg">
-                <span class="team-symbol">🐺</span>
+            <div class="card-header-row">
+              <div class="card-logo-wrap" id="card-logo-wolfpack">
+                <img src="assets/logo_wolfpack.png" alt="Wolfpack" class="card-logo-img">
               </div>
-              <div class="team-meta">
-                <h3 class="team-name">NC State Wolfpack</h3>
-                <div class="match-opponent-text">vs UNC Tar Heels</div>
+              <h3 class="card-team-name">Wolfpack</h3>
+            </div>
+            <div class="card-schedule-list" id="card-schedule-wolfpack">
+              <div class="card-game-row primary-game">
+                <span class="game-num">1.</span>
+                <span class="game-desc">Sat, 9/19 · at VANDY (12:00 PM)</span>
+              </div>
+              <div class="card-game-row">
+                <span class="game-num">2.</span>
+                <span class="game-desc">Sat, 9/26 · vs APP (2:00 PM)</span>
+              </div>
+              <div class="card-game-row">
+                <span class="game-num">3.</span>
+                <span class="game-desc">Sat, 10/3 · vs LOU (3:30 PM)</span>
               </div>
             </div>
-            <div class="team-color-strip">
-              <span class="color-dot" style="background: #CC0000;" title="Wolfpack Red"></span>
-              <span class="color-dot" style="background: #FFFFFF;" title="White"></span>
-              <span class="color-dot" style="background: #000000; border: 1px solid #444;" title="Black"></span>
-            </div>
-            <div class="team-celebration-preview">
-              <span class="preview-tag">CELEBRATION:</span>
-              <span class="preview-effect">🐺 Red & White Touchdown Strobe</span>
-            </div>
+            <span class="match-opponent-text" id="card-sub-wolfpack" style="display:none;">Sat, 9/19 - at VANDY (12:00 PM)</span>
           </div>
 
           <!-- Minnesota Vikings Card -->
           <div class="team-card" data-team="vikings" id="card-vikings">
-            <div class="team-card-header">
-              <span class="league-pill">NFL • FOOTBALL</span>
-              <span class="active-badge">ACTIVE MATCH</span>
+            <div class="card-active-pill">
+              <span class="radio-symbol">◎</span> ACTIVE
             </div>
-            <div class="team-logo-area">
-              <div class="team-icon-circle vikings-bg">
-                <span class="team-symbol">⚔️</span>
+            <div class="card-header-row">
+              <div class="card-logo-wrap" id="card-logo-vikings">
+                <img src="assets/logo_vikings.png" alt="Vikings" class="card-logo-img">
               </div>
-              <div class="team-meta">
-                <h3 class="team-name">Minnesota Vikings</h3>
-                <div class="match-opponent-text">vs Green Bay Packers</div>
+              <h3 class="card-team-name">Vikings</h3>
+            </div>
+            <div class="card-schedule-list" id="card-schedule-vikings">
+              <div class="card-game-row primary-game">
+                <span class="game-num">1.</span>
+                <span class="game-desc">Sun, 9/20 · at CHI (1:00 PM)</span>
+              </div>
+              <div class="card-game-row">
+                <span class="game-num">2.</span>
+                <span class="game-desc">Sun, 9/27 · at TB (1:00 PM)</span>
+              </div>
+              <div class="card-game-row">
+                <span class="game-num">3.</span>
+                <span class="game-desc">Sun, 10/4 · vs MIA (1:00 PM)</span>
               </div>
             </div>
-            <div class="team-color-strip">
-              <span class="color-dot" style="background: #4F2683;" title="Vikings Purple"></span>
-              <span class="color-dot" style="background: #FFC62F;" title="Vikings Gold"></span>
-              <span class="color-dot" style="background: #FFFFFF;" title="White"></span>
-            </div>
-            <div class="team-celebration-preview">
-              <span class="preview-tag">CELEBRATION:</span>
-              <span class="preview-effect">⚔️ Purple & Gold Flashing Strobe</span>
-            </div>
+            <span class="match-opponent-text" id="card-sub-vikings" style="display:none;">Sun, 9/20 - at CHI (1:00 PM)</span>
           </div>
 
           <!-- Tennessee Volunteers Card -->
           <div class="team-card" data-team="vols" id="card-vols">
-            <div class="team-card-header">
-              <span class="league-pill">NCAA • SEC FOOTBALL</span>
-              <span class="active-badge">ACTIVE MATCH</span>
+            <div class="card-active-pill">
+              <span class="radio-symbol">◎</span> ACTIVE
             </div>
-            <div class="team-logo-area">
-              <div class="team-icon-circle vols-bg">
-                <span class="team-symbol">🍊</span>
+            <div class="card-header-row">
+              <div class="card-logo-wrap" id="card-logo-vols">
+                <img src="assets/logo_vols.png" alt="Vols" class="card-logo-img">
               </div>
-              <div class="team-meta">
-                <h3 class="team-name">Tennessee Volunteers</h3>
-                <div class="match-opponent-text">vs Alabama Crimson Tide</div>
+              <h3 class="card-team-name">Vols</h3>
+            </div>
+            <div class="card-schedule-list" id="card-schedule-vols">
+              <div class="card-game-row primary-game">
+                <span class="game-num">1.</span>
+                <span class="game-desc">Sat, 9/19 · vs KSU (4:00 PM)</span>
+              </div>
+              <div class="card-game-row">
+                <span class="game-num">2.</span>
+                <span class="game-desc">Sat, 9/26 · vs TEX (3:30 PM)</span>
+              </div>
+              <div class="card-game-row">
+                <span class="game-num">3.</span>
+                <span class="game-desc">Sat, 10/3 · vs AUB (3:30 PM)</span>
               </div>
             </div>
-            <div class="team-color-strip">
-              <span class="color-dot" style="background: #FF8200;" title="Tennessee Orange"></span>
-              <span class="color-dot" style="background: #FFFFFF;" title="White"></span>
-              <span class="color-dot" style="background: #58595B;" title="Smokey Gray"></span>
-            </div>
-            <div class="team-celebration-preview">
-              <span class="preview-tag">CELEBRATION:</span>
-              <span class="preview-effect">🍊 Rocky Top Strobe + Neyland Cannon</span>
-            </div>
+            <span class="match-opponent-text" id="card-sub-vols" style="display:none;">Sat, 9/19 - vs KSU (4:00 PM)</span>
           </div>
         </div>
       </section>
 
-      <!-- Section 2: Scoreboard & Smart Room Visualizer Grid -->
-      <section class="section-center-stage">
-        <!-- Live Scoreboard -->
-        <div class="scoreboard-card">
-          <div class="scoreboard-header">
-            <div style="display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap;">
-              <div class="match-badge" id="match-league-badge">NHL • GAME DAY LIVE</div>
-              <div class="match-badge" id="match-broadcast-badge" style="background: rgba(59, 130, 246, 0.2); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.4); display: none;">📺 TV</div>
-              <div class="match-badge" id="match-venue-badge" style="background: rgba(148, 163, 184, 0.15); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.3); font-size: 0.75rem; display: none;">🏟️ Venue</div>
-            </div>
-            <div style="display: flex; align-items: center; gap: 0.4rem;">
-              <div class="game-period-pill" id="match-period-clock">3rd Period • 04:12</div>
-              <button id="btn-refresh-scores" class="btn btn-xs btn-ghost" title="Refresh Live Scores from ESPN" style="padding: 0.2rem 0.45rem; font-size: 0.75rem;">🔄</button>
-            </div>
-          </div>
-
-          <!-- Live Feed Status Bar -->
-          <div id="scoreboard-status-bar" style="display: flex; justify-content: space-between; align-items: center; padding: 0.35rem 0.75rem; background: rgba(0,0,0,0.3); border-radius: 6px; margin: 0.4rem 0 0.8rem 0; font-size: 0.78rem;">
-            <div style="display: flex; align-items: center; gap: 0.4rem; color: #94a3b8;">
-              <span id="live-source-indicator" style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #4ade80;"></span>
-              <span id="live-source-text">ESPN / Yahoo Sports Live Feed</span>
-            </div>
-            <div id="match-date-display" style="color: #fbbf24; font-weight: 500;">Upcoming Game</div>
-          </div>
-
-          <!-- Betting Lines & Odds Bar -->
-          <div id="betting-lines-bar" class="betting-lines-bar">
-            <div class="betting-badge-group">
-              <span class="odds-chip" id="odds-spread-chip">
-                <span class="odds-label">SPREAD</span>
-                <strong id="odds-spread-val">--</strong>
-              </span>
-              <span class="odds-chip" id="odds-ou-chip">
-                <span class="odds-label">O/U</span>
-                <strong id="odds-ou-val">--</strong>
-              </span>
-              <span class="odds-chip" id="odds-ml-chip">
-                <span class="odds-label">MONEYLINE</span>
-                <strong id="odds-ml-val">--</strong>
-              </span>
-            </div>
-            <div class="sportsbook-pill" id="odds-book-pill">
-              <span class="book-icon">🎰</span>
-              <span id="odds-provider-name">DraftKings</span>
-            </div>
-          </div>
-
-          <div class="scoreboard-main">
+      <!-- Section 2: Stadium Scoreboard Card (Mockup Centerpiece) -->
+      <section class="section-stadium-scoreboard">
+        <div class="scoreboard-container">
+          <!-- Top Row: Team 1 | Period & Clock | Team 2 -->
+          <div class="matchup-header-row">
             <!-- Home / Selected Team -->
-            <div class="scoreboard-side home-side">
-              <div class="score-team-logo-wrap" id="score-team-badge">🌀</div>
-              <div class="score-team-details">
-                <div class="score-team-name" id="score-team-name">Carolina Hurricanes</div>
-                <div class="score-team-tag">HOME</div>
+            <div class="matchup-team-col home-col">
+              <div class="team-badge-icon" id="score-team-badge">
+                <img src="assets/logo_canes.png" alt="Carolina Hurricanes" class="score-team-logo-img">
               </div>
-              <div class="score-digit" id="score-team-pts">3</div>
+              <h2 class="team-full-name" id="score-team-name">Carolina Hurricanes</h2>
             </div>
 
-            <div class="score-vs-divider">
-              <span>VS</span>
+            <!-- Center: Period Label & Period Dots -->
+            <div class="matchup-center-col">
+              <div class="period-label-text" id="period-label-text">Period</div>
+              <div class="period-dots-wrap" id="period-dots-wrap">
+                <span class="p-dot active">●</span>
+                <span class="p-dot">○</span>
+                <span class="p-dot">○</span>
+              </div>
+              <button id="btn-refresh-scores" style="display:none;" title="Refresh ESPN Scores">🔄</button>
             </div>
 
             <!-- Away / Opponent Team -->
-            <div class="scoreboard-side away-side">
-              <div class="score-digit" id="score-opponent-pts">2</div>
-              <div class="score-team-details text-right">
-                <div class="score-team-name" id="score-opponent-name">New York Rangers</div>
-                <div class="score-team-tag">AWAY</div>
+            <div class="matchup-team-col away-col">
+              <div class="team-badge-icon" id="score-opponent-badge">
+                <img src="assets/logo_panthers.png" alt="Florida Panthers" class="score-team-logo-img">
               </div>
-              <div class="score-team-logo-wrap opponent-badge" id="score-opponent-badge">🛡️</div>
+              <h2 class="team-full-name" id="score-opponent-name">Florida Panthers</h2>
             </div>
           </div>
 
-          <!-- Live In-Game Win Probability Section -->
-          <div id="win-probability-section" class="win-prob-section">
-            <div class="win-prob-header">
-              <div class="win-prob-title">
-                <span class="prob-dot pulse"></span>
-                <span>WIN PROBABILITY</span>
-              </div>
-              <div class="win-prob-split">
-                <span class="team-prob-text" id="team-win-prob-label"><span id="prob-team-name">Team</span> <strong id="team-win-prob-val">50.0%</strong></span>
-                <span class="prob-divider">vs</span>
-                <span class="opp-prob-text" id="opp-win-prob-label"><span id="prob-opp-name">Opponent</span> <strong id="opp-win-prob-val">50.0%</strong></span>
-              </div>
+          <!-- Middle Row: Scores, Clock & Win Probability -->
+          <div class="scores-and-prob-row">
+            <!-- Left: Home Score & Win Prob % -->
+            <div class="score-box home-score-box">
+              <div class="score-digit" id="score-team-pts">2</div>
+              <div class="prob-num home-prob" id="team-win-prob-val">74%</div>
             </div>
-            <div class="win-prob-bar-track">
-              <div class="win-prob-fill" id="win-prob-fill" style="width: 50%;"></div>
+
+            <!-- Center: Digital Clock & Win Probability Label -->
+            <div class="score-center-box">
+              <div class="scoreboard-digital-clock" id="match-period-clock">14:36</div>
+              <span class="win-prob-title-text">WIN PROBABILITY</span>
+            </div>
+
+            <!-- Right: Away Score & Opponent Win Prob % -->
+            <div class="score-box away-score-box">
+              <div class="score-digit" id="score-opponent-pts">0</div>
+              <div class="prob-num away-prob" id="opp-win-prob-val">26%</div>
             </div>
           </div>
 
-          <!-- Last Event Ticker -->
-          <div class="scoreboard-ticker">
-            <span class="ticker-label">LAST PLAY:</span>
-            <span class="ticker-text" id="match-last-event">GOAL: Sebastian Aho (Slap Shot, assists: Teravainen, Slavin)</span>
+          <!-- Win Probability Bar (Dual Color Pill) -->
+          <div class="win-prob-track-wrap">
+            <div class="win-prob-track">
+              <div class="win-prob-fill-bar" id="win-prob-fill" style="width: 74%;"></div>
+            </div>
           </div>
 
-          <!-- Simulator Quick Triggers -->
-          <div class="scoreboard-actions">
-            <div class="actions-label">🎮 SIMULATOR CONTROLS:</div>
-            <div class="actions-buttons">
-              <button id="btn-sim-score" class="btn btn-sm btn-action-score">
-                <span id="btn-sim-score-text">+ Simulate Goal (+1)</span>
-              </button>
-              <button id="btn-sim-touchdown" class="btn btn-sm btn-action-td">
-                <span>+ Touchdown (+6)</span>
-              </button>
-              <button id="btn-sim-opp" class="btn btn-sm btn-secondary">
-                <span>+ Opponent (+1)</span>
-              </button>
-              <button id="btn-sim-reset" class="btn btn-sm btn-ghost">
-                <span>🔄 Reset Score</span>
-              </button>
+          <!-- Last Play Ticker -->
+          <div class="match-last-play-box">
+            <div class="last-play-label">LAST PLAY:</div>
+            <div class="last-play-summary" id="match-last-event">Upcoming Matchup: Carolina Hurricanes at Florida Panthers - Sun, September 20th at 7:00 PM EDT</div>
+          </div>
+
+          <!-- Broadcast & Betting Odds Bar -->
+          <div class="match-odds-broadcast-bar">
+            <div class="odds-item broadcast-item" id="match-broadcast-badge">
+              <svg class="tv-icon" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M21 3H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h5v2h8v-2h5c1.1 0 1.99-.9 1.99-2L23 5c0-1.1-.9-2-2-2zm0 14H3V5h18v12z"/>
+              </svg>
+              <span class="broadcast-channel" id="odds-broadcast-name">PEACOCK</span>
             </div>
+            <div class="odds-item">
+              <span class="odds-label">SPREAD</span>
+              <span class="odds-value" id="odds-spread-val">3.5</span>
+            </div>
+            <div class="odds-item">
+              <span class="odds-label">O/U</span>
+              <span class="odds-value" id="odds-ou-val">8.5</span>
+            </div>
+            <div class="odds-item">
+              <span class="odds-label">MONEYLINE</span>
+              <span class="odds-value" id="odds-ml-val">-800</span>
+            </div>
+          </div>
+
+          <!-- Hidden utility badges to preserve all app.js references -->
+          <div style="display: none;">
+            <span id="match-league-badge">NHL</span>
+            <span id="match-venue-badge"></span>
+            <span id="live-source-indicator"></span>
+            <span id="live-source-text"></span>
+            <span id="match-date-display"></span>
+            <span id="prob-team-name">CANES</span>
+            <span id="prob-opp-name">FLA</span>
+            <span id="odds-provider-name">DraftKings</span>
+            <span id="btn-sim-touchdown"></span>
+            <span id="btn-sim-opp"></span>
           </div>
         </div>
+      </section>
 
-        <!-- Interactive Smart Room Lighting Visualizer -->
-        <div class="visualizer-card">
-          <div class="visualizer-header">
-            <div class="visualizer-title">
-              <span class="card-icon">💡</span>
-              <h3>Living Room Hue Simulation</h3>
-              <span class="strobe-effect-badge" id="visualizer-strobe-badge">⚡ Alternating Strobe</span>
+      <!-- Section 3: Simulator Controls (Mockup Layout) -->
+      <section class="section-simulator">
+        <div class="simulator-panel">
+          <div class="simulator-buttons-row">
+            <button id="btn-sim-score" class="btn-simulator-primary">
+              <span id="btn-sim-score-text">GOAL +1</span>
+            </button>
+            <button id="btn-sim-reset" class="btn-simulator-reset">
+              <span>Reset Scores</span>
+              <span class="reload-icon">↺</span>
+            </button>
+          </div>
+          <div class="simulator-legend-label">SIMULATOR CONTROLS</div>
+        </div>
+      </section>
+
+      <!-- Section 4: All Hue Lights Quick Controls -->
+      <section class="section-hue-controls" id="section-hue-controls">
+        <div class="hue-controls-card">
+          <!-- Header of Hue Controls -->
+          <div class="hue-controls-header">
+            <div class="hue-controls-title-group">
+              <span class="hue-icon-badge">💡</span>
+              <div>
+                <h3 class="hue-controls-title">ALL HUE LIGHTS</h3>
+                <span class="hue-status-pill" id="hue-quick-status-pill">
+                  <span class="hue-status-dot" id="hue-status-dot"></span>
+                  <span id="hue-status-text">Bridge Ready</span>
+                </span>
+              </div>
             </div>
-            <div class="visualizer-status" id="visualizer-color-label">
-              Color: <span class="color-code" id="color-rgb-display">RGB(200, 16, 46)</span>
+            <!-- Quick Master Power Toggles -->
+            <div class="hue-power-buttons">
+              <button id="btn-hue-all-on" class="btn-hue-power btn-hue-on" title="Turn All Configured Hue Lights ON">
+                <span>⚡ All On</span>
+              </button>
+              <button id="btn-hue-all-off" class="btn-hue-power btn-hue-off" title="Turn All Configured Hue Lights OFF">
+                <span>🌙 All Off</span>
+              </button>
             </div>
           </div>
 
-          <!-- Virtual Room Canvas & SVG -->
-          <div class="virtual-room-container" id="virtual-room">
-            <!-- Dynamic Room Ambient Glow Layer -->
-            <div class="room-ambient-wash" id="room-ambient-wash"></div>
-
-            <!-- Living Room Content -->
-            <div class="virtual-room-scene">
-              <!-- Ceiling Pendant Lights -->
-              <div class="ceiling-fixtures">
-                <div class="pendant-cord cord-left"></div>
-                <div class="smart-bulb fixture-pendant left-bulb" id="bulb-pendant-1">
-                  <div class="bulb-halo"></div>
-                  <div class="bulb-core"></div>
-                  <span class="fixture-label">Hue Bulb #1</span>
-                </div>
-
-                <div class="pendant-cord cord-right"></div>
-                <div class="smart-bulb fixture-pendant right-bulb" id="bulb-pendant-2">
-                  <div class="bulb-halo"></div>
-                  <div class="bulb-core"></div>
-                  <span class="fixture-label">Hue Bulb #2</span>
-                </div>
+          <!-- Controls Body: Brightness Slider, Presets & Actions -->
+          <div class="hue-controls-body">
+            <!-- Master Brightness Slider -->
+            <div class="hue-ctrl-row">
+              <div class="hue-slider-header">
+                <span class="hue-ctrl-label">BRIGHTNESS</span>
+                <span class="hue-slider-val" id="hue-brightness-val">100%</span>
               </div>
-
-              <!-- Center TV & Hue Lightstrip -->
-              <div class="tv-entertainment-center">
-                <div class="hue-lightstrip-glow" id="tv-lightstrip-glow"></div>
-                <div class="tv-frame">
-                  <div class="tv-screen" id="tv-screen">
-                    <div class="tv-screen-content">
-                      <div class="screen-logo" id="screen-team-icon">🌀</div>
-                      <div class="screen-matchup" id="screen-matchup-text">CANES VS RANGERS</div>
-                      <div class="screen-clock" id="screen-clock-text">3rd 04:12</div>
-                    </div>
-                  </div>
-                </div>
-                <div class="tv-stand"></div>
-                <span class="fixture-label">Hue Lightstrip Play Gradient</span>
-              </div>
-
-              <!-- Left Floor Wash Lamp -->
-              <div class="smart-bulb fixture-floor left-floor-lamp" id="bulb-floor-1">
-                <div class="bulb-halo"></div>
-                <div class="bulb-core"></div>
-                <div class="lamp-pole"></div>
-                <span class="fixture-label">Floor Wash</span>
-              </div>
-
-              <!-- Right Accent Lamp -->
-              <div class="smart-bulb fixture-floor right-floor-lamp" id="bulb-floor-2">
-                <div class="bulb-halo"></div>
-                <div class="bulb-core"></div>
-                <div class="lamp-pole"></div>
-                <span class="fixture-label">Corner Uplight</span>
+              <div class="hue-slider-track-wrap">
+                <span class="slider-icon">🔅</span>
+                <input type="range" id="hue-master-brightness" min="1" max="254" value="254" class="hue-range-slider" aria-label="Hue Master Brightness">
+                <span class="slider-icon">🔆</span>
               </div>
             </div>
-          </div>
 
-          <div class="visualizer-footer">
-            <span class="visualizer-note">⚡ Real-time simulation of connected Philips Hue and Home Assistant entities.</span>
-            <div class="strobe-indicator" id="strobe-indicator">
-              <span class="strobe-dot"></span>
-              <span id="strobe-mode-text">AMBIENT SYNCED</span>
+            <!-- Color Presets & Quick Actions -->
+            <div class="hue-actions-row">
+              <button id="btn-hue-sync-team" class="btn-hue-action btn-hue-team" title="Set all lights to active team colors">
+                <span class="action-icon">🎨</span>
+                <span id="hue-team-btn-text">Sync Team Colors</span>
+              </button>
+              <button id="btn-hue-warm" class="btn-hue-action" title="Set all lights to warm white (2700K)">
+                <span class="action-icon">🕯️</span>
+                <span>Warm White</span>
+              </button>
+              <button id="btn-hue-daylight" class="btn-hue-action" title="Set all lights to clean bright daylight (4000K)">
+                <span class="action-icon">☀️</span>
+                <span>Daylight</span>
+              </button>
+              <button id="btn-hue-test-flash" class="btn-hue-action btn-hue-strobe" title="Test celebration light flash on your Hue lights">
+                <span class="action-icon">🚨</span>
+                <span>Test Strobe</span>
+              </button>
+              <button id="btn-hue-restore-quick" class="btn-hue-action" title="Restore lights to their previous saved state">
+                <span class="action-icon">↺</span>
+                <span>Restore</span>
+              </button>
             </div>
           </div>
+          <div class="simulator-legend-label" style="margin-top: 0.2rem;">HUE SMART LIGHTING CONTROLS</div>
         </div>
       </section>
     </main>
@@ -393,338 +397,459 @@
       <div class="footer-left">
         Game Day Lights • Supporting Carolina Hurricanes (NHL), NC State Wolfpack (NCAA), Minnesota Vikings (NFL), and Tennessee Volunteers (NCAA).
       </div>
-      <div class="footer-right" style="display: flex; align-items: center; gap: 0.8rem;">
+      <div class="footer-right">
         <span class="footer-dim">Philips Hue & Home Assistant Synced</span>
-        <button id="btn-open-settings-footer" class="btn btn-xs btn-outline" style="display: inline-flex; align-items: center; gap: 0.35rem;" onclick="openSettingsModal()">
+        <button id="btn-open-settings-footer" class="btn btn-xs btn-outline" onclick="openSettingsModal()">
           <span>⚙️</span> <span>Setup & Settings</span>
         </button>
       </div>
     </footer>
   </div>
 
+  <!-- Modal Dialog: Hardware, Philips Hue, Home Assistant & Living Room Simulation -->
+  <div id="settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-settings-title">
+    <div class="modal-container settings-modal-container">
+      <div class="modal-header">
+        <div class="modal-title-group">
+          <div class="modal-badge-icon">⚙️</div>
+          <div>
+            <h2 id="modal-settings-title" class="modal-title">Hardware & Integrations Studio</h2>
+            <p class="modal-subtitle">Direct Philips Hue Bridge setup, multi-room light syncing, 3D visualizer, webhooks, and live telemetry</p>
+          </div>
+        </div>
+        <button id="btn-close-settings" class="modal-close-button" aria-label="Close Settings" onclick="closeSettingsModal()">✕</button>
+      </div>
 
-    <!-- Modal Dialog: Hardware, Philips Hue & Integration Studio -->
-    <div id="settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-settings-title">
-      <div class="modal-container settings-modal-container">
-        <div class="modal-header">
-          <div class="modal-title-group">
-            <div class="modal-badge-icon">⚙️</div>
-            <div>
-              <h2 id="modal-settings-title" class="modal-title">Hardware & Integrations Studio</h2>
-              <p class="modal-subtitle">Direct Philips Hue Bridge setup, multi-room light syncing, webhooks, and live telemetry</p>
+      <div class="modal-content-body">
+        <section class="section-integration-hub modal-integration-hub">
+          <div class="integration-tabs-header">
+            <button class="tab-btn active" data-tab="tab-philips-hue">
+              <span class="tab-icon">💡</span> Philips Hue Bridge (Direct)
+            </button>
+            <button class="tab-btn" data-tab="tab-home-assistant">
+              <span class="tab-icon">🏠</span> Home Assistant (Optional)
+            </button>
+            <button class="tab-btn" data-tab="tab-room-visualizer">
+              <span class="tab-icon">🛋️</span> Living Room Simulation
+            </button>
+            <button class="tab-btn" data-tab="tab-webhook-studio">
+              <span class="tab-icon">📡</span> Webhook Ingestion API
+            </button>
+            <button class="tab-btn" data-tab="tab-live-logs">
+              <span class="tab-icon">📋</span> Logs (<span id="log-count">0</span>)
+            </button>
+          </div>
+
+          <!-- Tab 1: Philips Hue Bridge Direct -->
+          <div class="tab-panel active" id="tab-philips-hue">
+            <div class="integration-grid">
+              <div class="config-form-col">
+                <h3>Philips Hue Bridge Direct Connection</h3>
+                <p class="panel-desc">Connect directly to your Philips Hue Bridge on your local network. No Home Assistant required!</p>
+
+                <div id="hue-ghpages-notice" style="display: none; background: rgba(59, 130, 246, 0.12); border: 1px solid rgba(59, 130, 246, 0.4); padding: 0.9rem 1.1rem; border-radius: 8px; margin-bottom: 1.25rem; font-size: 0.84rem; line-height: 1.45;">
+                  <div style="font-weight: 600; color: #60a5fa; margin-bottom: 0.35rem; display: flex; align-items: center; gap: 0.4rem;">
+                    <span>💡</span> <span>Local Mac Server Available for 1-Click Hue Pairing</span>
+                  </div>
+                  <p style="margin: 0 0 0.5rem 0; color: #cbd5e1;">
+                    You are viewing the hosted GitHub Pages web dashboard. Browsers cannot make direct HTTP requests to local Hue bridges over HTTPS due to Mixed Content security rules.
+                  </p>
+                  <p style="margin: 0; color: #94a3b8; font-size: 0.8rem;">
+                    To connect your physical Hue Bridge, run <code style="background: rgba(0,0,0,0.4); padding: 0.15rem 0.35rem; border-radius: 4px; color: #f87171;">node server/server.js</code> on your local network at <code style="background: rgba(0,0,0,0.4); padding: 0.15rem 0.35rem; border-radius: 4px; color: #4ade80;">http://localhost:3300</code>.
+                  </p>
+                </div>
+
+                <div class="form-group-toggle">
+                  <label class="toggle-switch">
+                    <input type="checkbox" id="hue-enabled">
+                    <span class="toggle-slider"></span>
+                  </label>
+                  <div class="toggle-label">
+                    <strong>Enable Philips Hue Direct Control</strong>
+                    <p class="field-hint">Enables 15-second breathing flashing and official team CIE 1931 XY colors.</p>
+                  </div>
+                </div>
+
+                <div class="form-row">
+                  <div class="form-group flex-2">
+                    <label for="hue-ip">Bridge Local IP Address</label>
+                    <input type="text" id="hue-ip" name="hue-bridge-ip" placeholder="e.g. 192.168.86.174" value="192.168.86.174">
+                  </div>
+                  <div class="form-group flex-1 form-group-action">
+                    <label>&nbsp;</label>
+                    <button id="btn-discover-hue" class="btn btn-secondary btn-block">
+                      <span>🔍 Auto-Discover</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="form-group">
+                  <label for="hue-user">Hue API Username / Application Key</label>
+                  <div class="input-with-button">
+                    <input type="password" id="hue-user" name="hue-username" placeholder="Hue Application Key">
+                    <button id="btn-pair-hue" class="btn btn-primary">
+                      <span>🔘 Link Button Pairing</span>
+                    </button>
+                  </div>
+                  <div id="hue-pair-feedback" style="display: none; margin-top: 0.65rem; padding: 0.65rem 0.85rem; border-radius: 6px; font-size: 0.82rem; background: rgba(0,0,0,0.35); border: 1px solid rgba(255,255,255,0.12);"></div>
+                  <p class="field-hint">Press the large center button on your Hue Bridge, then click Link Button Pairing.</p>
+                </div>
+
+                <div class="form-row">
+                  <div class="form-group flex-1">
+                    <label for="hue-target-type">Control Target Type</label>
+                    <select id="hue-target-type">
+                      <option value="group" selected>Room / Entertainment Zone (Groups)</option>
+                      <option value="light">Single Bulb (Lights)</option>
+                    </select>
+                  </div>
+                  <div class="form-group flex-1">
+                    <label for="hue-target-id">Hue Target Identifier(s)</label>
+                    <input type="text" id="hue-target-id" placeholder="e.g. 1, 2, 81" value="1">
+                    <p class="field-hint" style="margin-top: 0.25rem;">Supports comma-separated IDs for whole-home flashing.</p>
+                  </div>
+                </div>
+
+                <div class="form-group">
+                  <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.4rem;">
+                    <label style="margin-bottom: 0;">Multi-Room Target Selector</label>
+                    <button id="btn-fetch-rooms" class="btn btn-xs btn-outline" style="font-size: 0.75rem; padding: 0.2rem 0.5rem;">
+                      <span>🔄 Refresh Hue Rooms</span>
+                    </button>
+                  </div>
+                  <div id="hue-rooms-grid" class="hue-rooms-checkbox-grid" style="background: rgba(0,0,0,0.25); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 0.6rem; min-height: 48px; max-height: 140px; overflow-y: auto;">
+                    <span style="color: var(--text-dim); font-size: 0.8rem;">Click 'Refresh Hue Rooms' or pair bridge to view all rooms.</span>
+                  </div>
+                </div>
+
+                <div class="form-row">
+                  <div class="form-group flex-1">
+                    <label for="hue-strobe-effect">Celebration Light Pattern</label>
+                    <select id="hue-strobe-effect">
+                      <option value="alternating" selected>Alternating Dual-Color Strobe</option>
+                      <option value="scatter">Palette Scatter (Multi-Color)</option>
+                      <option value="wave">Chasing Wave Effect</option>
+                      <option value="pulse">Emergency Pulse Strobe</option>
+                    </select>
+                  </div>
+                  <div class="form-group flex-1">
+                    <label for="hue-flash-interval">Strobe Tempo (ms)</label>
+                    <select id="hue-flash-interval">
+                      <option value="180">Ultra Fast (180ms)</option>
+                      <option value="250" selected>High Energy (250ms)</option>
+                      <option value="350">Smooth Pulse (350ms)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="form-actions">
+                  <button id="btn-save-hue" class="btn btn-primary">
+                    <span>💾 Save Hue Config</span>
+                  </button>
+                  <button id="btn-test-hue" class="btn btn-secondary">
+                    <span>⚡ Test Hardware Flash (5s)</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Telemetry & Diagnostic -->
+              <div class="info-card-col">
+                <div class="card card-inner">
+                  <h4>Bridge Hardware Status</h4>
+                  <div class="status-summary-item">
+                    <span class="item-name">Bridge Reachability</span>
+                    <span class="item-value status-badge badge-pending" id="hue-diag-reachability">Unchecked</span>
+                  </div>
+                  <div class="status-summary-item">
+                    <span class="item-name">Bridge Model</span>
+                    <span class="item-value" id="hue-diag-model">BSB002 (V2)</span>
+                  </div>
+                  <div class="status-summary-item">
+                    <span class="item-name">Software Version</span>
+                    <span class="item-value" id="hue-diag-swversion">1.60.1960062030</span>
+                  </div>
+                  <div class="status-summary-item">
+                    <span class="item-name">Configured Targets</span>
+                    <span class="item-value" id="hue-diag-rooms">Room ID 1</span>
+                  </div>
+                </div>
+
+                <div class="card card-inner mt-4">
+                  <h4>CIE 1931 Team Color Coordinate Accuracy</h4>
+                  <p class="field-hint" style="margin-bottom: 0.6rem;">Philips Hue converts standard sRGB into CIE 1931 xy for color gamuts.</p>
+                  <ul class="xy-color-list">
+                    <li><span class="color-preview-chip canes-bg"></span> <strong>Canes Red:</strong> xy [0.671, 0.297]</li>
+                    <li><span class="color-preview-chip wolfpack-bg"></span> <strong>Wolfpack Red:</strong> xy [0.675, 0.315]</li>
+                    <li><span class="color-preview-chip vikings-bg"></span> <strong>Vikings Purple:</strong> xy [0.185, 0.082]</li>
+                    <li><span class="color-preview-chip vols-bg"></span> <strong>Tennessee Orange:</strong> xy [0.612, 0.372]</li>
+                  </ul>
+                </div>
+              </div>
             </div>
           </div>
-          <button id="btn-close-settings" class="modal-close-button" aria-label="Close Settings" onclick="closeSettingsModal()">✕</button>
-        </div>
 
-        <div class="modal-content-body">
-          <!-- Section 3: Webhook, Home Assistant & Integration Setup Studio -->
-          <section class="section-integration-hub modal-integration-hub">
-        <div class="integration-tabs-header">
-          <button class="tab-btn active" data-tab="tab-philips-hue">
-            <span class="tab-icon">💡</span> Philips Hue Bridge (Direct)
-          </button>
-          <button class="tab-btn" data-tab="tab-home-assistant">
-            <span class="tab-icon">🏠</span> Home Assistant (Optional)
-          </button>
-          <button class="tab-btn" data-tab="tab-webhook-studio">
-            <span class="tab-icon">📡</span> Webhook Ingestion API
-          </button>
-          <button class="tab-btn" data-tab="tab-live-logs">
-            <span class="tab-icon">📋</span> Activity & Automation Logs (<span id="log-count">0</span>)
-          </button>
-        </div>
+          <!-- Tab 2: Home Assistant Setup -->
+          <div class="tab-panel" id="tab-home-assistant">
+            <div class="integration-grid">
+              <div class="config-form-col">
+                <h3>Home Assistant Webhook & REST Sync</h3>
+                <p class="panel-desc">Trigger Home Assistant scripts, scenes, and entities directly via Webhook or REST API.</p>
 
-        <!-- Tab 1: Philips Hue Bridge Direct -->
-        <div class="tab-panel active" id="tab-philips-hue">
-          <div class="integration-grid">
-            <div class="config-form-col">
-              <h3>Philips Hue Bridge Direct Connection</h3>
-              <p class="panel-desc">Connect directly to your Philips Hue Bridge on your local network. No Home Assistant required!</p>
-
-              <!-- GitHub Pages Environment Notice (Visible only on public https hosts) -->
-              <div id="hue-ghpages-notice" style="display: none; background: rgba(59, 130, 246, 0.12); border: 1px solid rgba(59, 130, 246, 0.4); padding: 0.9rem 1.1rem; border-radius: 8px; margin-bottom: 1.25rem; font-size: 0.84rem; line-height: 1.45;">
-                <div style="font-weight: 600; color: #60a5fa; margin-bottom: 0.35rem; display: flex; align-items: center; gap: 0.4rem;">
-                  <span>💡</span> <span>Local Mac Server Available for 1-Click Hue Pairing</span>
+                <div class="form-group-toggle">
+                  <label class="toggle-switch">
+                    <input type="checkbox" id="ha-enabled">
+                    <span class="toggle-slider"></span>
+                  </label>
+                  <div class="toggle-label">
+                    <strong>Enable Home Assistant Integration</strong>
+                  </div>
                 </div>
-                <p style="margin: 0 0 0.5rem 0; color: #cbd5e1;">
-                  You are viewing Game Day Lights on GitHub Pages. For automatic 1-click Hue Bridge pairing and local light control without browser security restrictions, open your running Mac server:
-                </p>
-                <a href="http://localhost:3300" target="_blank" class="btn btn-xs btn-primary" style="display: inline-flex; align-items: center; gap: 0.3rem; text-decoration: none; font-size: 0.8rem; padding: 0.35rem 0.75rem;">
-                  🚀 Open http://localhost:3300
-                </a>
-              </div>
 
-              <div class="form-group" style="background: rgba(255, 255, 255, 0.03); border: 1px solid var(--border-subtle); padding: 0.85rem; border-radius: 8px; margin-bottom: 1.25rem;">
-                <label style="font-weight: 700; color: #fff; margin-bottom: 0.35rem; display: flex; align-items: center; gap: 0.5rem;">
-                  <span>⚡</span> Master System Flashing Automation
-                </label>
-                <div class="checkbox-toggle">
-                  <input type="checkbox" id="modal-system-master" checked>
-                  <label for="modal-system-master"><strong>Enable Light Flashing & Score Celebrations</strong></label>
+                <div class="form-row">
+                  <div class="form-group flex-1">
+                    <label for="ha-mode">Integration Mechanism</label>
+                    <select id="ha-mode">
+                      <option value="webhook" selected>Direct Inbound Webhook (Zero Auth)</option>
+                      <option value="rest">Home Assistant REST Service API</option>
+                    </select>
+                  </div>
+                  <div class="form-group flex-2">
+                    <label for="ha-host">Home Assistant Base URL</label>
+                    <input type="text" id="ha-host" placeholder="http://homeassistant.local:8123" value="http://homeassistant.local:8123">
+                  </div>
                 </div>
-                <small class="field-hint" style="margin-top: 0.35rem; display: block;">When unchecked (Standby/Away), scores update stats silently without flashing any lights or playing sirens.</small>
-              </div>
 
-              <div class="form-group">
-                <label for="hue-enabled">Integration Status</label>
-                <div class="checkbox-toggle">
-                  <input type="checkbox" id="hue-enabled" checked>
-                  <label for="hue-enabled">Enable Direct Philips Hue Bridge Control</label>
+                <div class="form-group" id="ha-webhook-group">
+                  <label for="ha-webhook-id">Webhook Identifier</label>
+                  <input type="text" id="ha-webhook-id" value="game_day_score_celebration">
+                  <p class="field-hint">Target URL: <code id="ha-webhook-preview-url">http://homeassistant.local:8123/api/webhook/game_day_score_celebration</code></p>
+                </div>
+
+                <div class="form-group" id="ha-rest-group" style="display: none;">
+                  <label for="ha-entity-id">Light Entity ID</label>
+                  <input type="text" id="ha-entity-id" value="light.living_room_lights">
+                  <label for="ha-token" class="mt-2">Long-Lived Access Token</label>
+                  <input type="password" id="ha-token" placeholder="Bearer eyJhbGciOiJIUzI1Ni...">
+                </div>
+
+                <div class="form-actions">
+                  <button id="btn-save-ha" class="btn btn-primary">
+                    <span>💾 Save Home Assistant Config</span>
+                  </button>
+                  <button id="btn-test-ha" class="btn btn-secondary">
+                    <span>⚡ Test HA Webhook Dispatch</span>
+                  </button>
                 </div>
               </div>
 
-              <div class="form-group">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.4rem;">
-                  <label for="hue-ip" style="margin-bottom: 0;">Hue Bridge IP Address</label>
-                  <button id="btn-discover-hue" class="btn btn-xs btn-outline">🔍 Auto-Detect IP</button>
+              <div class="info-card-col">
+                <div class="card card-inner">
+                  <div class="card-header-action">
+                    <h4>Home Assistant automations.yaml</h4>
+                    <button id="btn-copy-yaml" class="btn btn-xs btn-outline">📋 Copy YAML</button>
+                  </div>
+                  <pre class="yaml-code-block" id="ha-yaml-block"><code>- id: 'game_day_celebration_hook'
+  alias: 'Game Day Score Flashing Celebration'
+  trigger:
+    - platform: webhook
+      webhook_id: game_day_score_celebration
+      allowed_methods:
+        - POST
+      local_only: true
+  action:
+    - service: light.turn_on
+      target:
+        entity_id: light.living_room_lights
+      data:
+        rgb_color: "{{ trigger.json.primaryRgb }}"
+        flash: short
+    - delay:
+        milliseconds: 300
+    - service: light.turn_on
+      target:
+        entity_id: light.living_room_lights
+      data:
+        rgb_color: "{{ trigger.json.ambientRgb }}"</code></pre>
                 </div>
-                <input type="text" id="hue-ip" class="form-control" placeholder="e.g. 192.168.1.50">
-                <small class="field-hint">Find your IP in the Philips Hue app: Settings ➔ Bridge Settings ➔ Network Settings.</small>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tab 3: Living Room 3D Simulation -->
+          <div class="tab-panel" id="tab-room-visualizer">
+            <div class="visualizer-card">
+              <div class="visualizer-header">
+                <div class="visualizer-title">
+                  <span class="card-icon">💡</span>
+                  <h3>Living Room Hue Simulation</h3>
+                  <span class="strobe-effect-badge" id="visualizer-strobe-badge">⚡ Alternating Strobe</span>
+                </div>
+                <div class="visualizer-status" id="visualizer-color-label">
+                  Color: <span class="color-code" id="color-rgb-display">RGB(200, 16, 46)</span>
+                </div>
               </div>
 
-              <div class="form-group">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.4rem;">
-                  <label for="hue-user" style="margin-bottom: 0;">Hue API App Key / Username</label>
-                  <button id="btn-pair-hue" class="btn btn-xs btn-primary">🔘 Pair Bridge (Press Button)</button>
-                </div>
-                <input type="password" id="hue-user" class="form-control" placeholder="Hue Application Key">
-                <div id="hue-pair-feedback" class="field-hint" style="color: var(--accent-gold); margin-top: 0.4rem; display: none;"></div>
-              </div>
+              <!-- Virtual Room Canvas & SVG -->
+              <div class="virtual-room-container" id="virtual-room">
+                <div class="room-ambient-wash" id="room-ambient-wash"></div>
+                <div class="virtual-room-scene">
+                  <!-- Ceiling Pendant Lights -->
+                  <div class="ceiling-fixtures">
+                    <div class="pendant-cord cord-left"></div>
+                    <div class="smart-bulb fixture-pendant left-bulb" id="bulb-pendant-1">
+                      <div class="bulb-halo"></div>
+                      <div class="bulb-core"></div>
+                      <span class="fixture-label">Hue Bulb #1</span>
+                    </div>
 
-              <div class="form-group">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.4rem;">
-                  <label style="margin-bottom: 0; font-weight: 600;">Rooms & Entertainment Zones to Flash</label>
-                  <button id="btn-fetch-rooms" class="btn btn-xs btn-outline" style="padding: 0.2rem 0.6rem;">🔄 Load / Refresh Rooms</button>
-                </div>
-                <p class="field-hint" style="margin-top: 0; margin-bottom: 0.6rem;">
-                  Select multiple rooms to celebrate at the same time (e.g. Living Room + Pool Patio):
-                </p>
-                <!-- Multi-Room Selection Cards Grid -->
-                <div id="hue-rooms-grid" class="hue-rooms-grid">
-                  <div class="rooms-placeholder" style="grid-column: 1 / -1; padding: 0.8rem; text-align: center; color: var(--text-muted); font-size: 0.85rem; border: 1px dashed rgba(255,255,255,0.15); border-radius: 8px;">
-                    Click <strong>🔄 Load / Refresh Rooms</strong> above to discover all your Philips Hue rooms.
+                    <div class="pendant-cord cord-right"></div>
+                    <div class="smart-bulb fixture-pendant right-bulb" id="bulb-pendant-2">
+                      <div class="bulb-halo"></div>
+                      <div class="bulb-core"></div>
+                      <span class="fixture-label">Hue Bulb #2</span>
+                    </div>
+                  </div>
+
+                  <!-- Center TV & Hue Lightstrip -->
+                  <div class="tv-entertainment-center">
+                    <div class="hue-lightstrip-glow" id="tv-lightstrip-glow"></div>
+                    <div class="tv-frame">
+                      <div class="tv-screen" id="tv-screen">
+                        <div class="tv-screen-content">
+                          <div class="screen-logo" id="screen-team-icon">🌀</div>
+                          <div class="screen-matchup" id="screen-matchup-text">CANES VS FLA</div>
+                          <div class="screen-clock" id="screen-clock-text">1st 14:36</div>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="tv-stand"></div>
+                    <span class="fixture-label">Hue Lightstrip Play Gradient</span>
+                  </div>
+
+                  <!-- Floor Wash Lamps -->
+                  <div class="smart-bulb fixture-floor left-floor-lamp" id="bulb-floor-1">
+                    <div class="bulb-halo"></div>
+                    <div class="bulb-core"></div>
+                    <div class="lamp-pole"></div>
+                    <span class="fixture-label">Floor Wash</span>
+                  </div>
+
+                  <div class="smart-bulb fixture-floor right-floor-lamp" id="bulb-floor-2">
+                    <div class="bulb-halo"></div>
+                    <div class="bulb-core"></div>
+                    <div class="lamp-pole"></div>
+                    <span class="fixture-label">Corner Uplight</span>
                   </div>
                 </div>
               </div>
 
-              <div class="form-row">
-                <div class="form-group col-half">
-                  <label for="hue-target-type">Target Type</label>
-                  <select id="hue-target-type" class="form-control">
-                    <option value="group">Entertainment Group / Room</option>
-                    <option value="light">Individual Light</option>
-                  </select>
+              <div class="visualizer-footer">
+                <span class="visualizer-note">⚡ Real-time simulation of connected Philips Hue and Home Assistant entities.</span>
+                <div class="strobe-indicator" id="strobe-indicator">
+                  <span class="strobe-dot"></span>
+                  <span id="strobe-mode-text">AMBIENT SYNCED</span>
                 </div>
-                <div class="form-group col-half">
-                  <label for="hue-target-id">Target Room ID(s)</label>
-                  <input type="text" id="hue-target-id" class="form-control" value="1" placeholder="e.g. 1, 81">
-                  <small class="field-hint">Comma-separated room IDs. Selected rooms above update this automatically.</small>
-                </div>
-              </div>
-
-              <div class="form-group">
-                <div class="checkbox-toggle">
-                  <input type="checkbox" id="hue-alert-strobe">
-                  <label for="hue-alert-strobe">Enable Active Multi-Color Hardware Strobe (cycles team colors & auto-restores exact state)</label>
-                </div>
-              </div>
-
-              <div class="form-group">
-                <div class="checkbox-toggle">
-                  <input type="checkbox" id="hue-per-bulb" checked>
-                  <label for="hue-per-bulb">Allow individual bulbs in room to display different colors from each other</label>
-                </div>
-                <small class="field-hint" style="display: block; margin-top: 0.3rem;">
-                  When enabled, multiple bulbs in the same room (e.g. Living Room) display different team colors simultaneously.
-                </small>
-              </div>
-
-              <div class="form-group">
-                <label for="hue-strobe-effect">Celebration Strobe Effect</label>
-                <select id="hue-strobe-effect" class="form-control">
-                  <option value="alternating">⚡ Alternating Dual-Tone (Odd/Even bulbs alternate & swap colors)</option>
-                  <option value="scatter">🌈 Palette Scatter (Every bulb flashes a random team color)</option>
-                  <option value="wave">🌊 Chasing Wave (Colors pulse sequentially across your lights)</option>
-                  <option value="pulse">🚨 High-Intensity Pulse (Rapid flashes with synchronized color bursts)</option>
-                </select>
-                <small class="field-hint">Select the active light animation pattern used during celebration scores.</small>
-              </div>
-
-              <div class="form-actions">
-                <button id="btn-save-hue" class="btn btn-primary">Save Hue Settings</button>
-                <button id="btn-test-hue" class="btn btn-secondary">⚡ Test Hue Goal Flash</button>
-              </div>
-            </div>
-
-            <div class="hue-guide-col">
-              <h4>Easy 2-Step Philips Hue Setup</h4>
-              <ol class="guide-steps">
-                <li>
-                  <strong>Enter or Auto-Detect your Hue Bridge IP:</strong><br>
-                  Click <strong>🔍 Auto-Detect IP</strong> or open the <strong>Philips Hue App</strong> on your iPhone ➔ <em>Settings</em> ➔ <em>Bridge settings</em> ➔ <em>Network settings</em> to find your Bridge's local IP address (e.g. <code>192.168.1.50</code>).
-                </li>
-                <li>
-                  <strong>Pair with the Bridge:</strong><br>
-                  Walk over to your physical Philips Hue Bridge and <strong>press the large round button</strong> on top. Then immediately click <strong>🔘 Pair Bridge</strong> above within 30 seconds. The app will automatically generate and save your secure Hue Application Key!
-                </li>
-                <li>
-                  <strong>Select your Room / Entertainment Zone:</strong><br>
-                  The app will list all your Hue rooms (Living Room, TV Area, etc.). Pick the room you want to light up during game day!
-                </li>
-              </ol>
-
-              <div style="background: rgba(255, 198, 47, 0.1); border: 1px solid rgba(255, 198, 47, 0.3); padding: 0.85rem; border-radius: 8px; margin-top: 1rem; font-size: 0.82rem;">
-                🍏 <strong>Apple Home Hub Note:</strong> Because your Philips Hue lights are already synced with your Apple Home hub, any changes triggered here are automatically reflected throughout your Apple Home ecosystem!
               </div>
             </div>
           </div>
-        </div>
 
-        <!-- Tab 2: Home Assistant (Optional) -->
-        <div class="tab-panel" id="tab-home-assistant">
-
-          <div class="integration-grid">
-            <div class="config-form-col">
-              <h3>Home Assistant Configuration (Optional)</h3>
-              <p class="panel-desc">Optional: If you use Home Assistant alongside Philips Hue, you can configure webhook triggers here.</p>
-
-              <div class="form-group">
-                <label for="ha-enabled">Integration Status</label>
-                <div class="checkbox-toggle">
-                  <input type="checkbox" id="ha-enabled">
-                  <label for="ha-enabled">Enable Home Assistant Integration</label>
+          <!-- Tab 4: Webhook Ingestion API Studio -->
+          <div class="tab-panel" id="tab-webhook-studio">
+            <div class="integration-grid">
+              <div class="config-form-col">
+                <h3>Inbound Sports Webhook Endpoints</h3>
+                <p class="panel-desc">Receive real-time game events from sports APIs, ESPN scrapers, or custom webhooks.</p>
+                <div class="form-group">
+                  <label>Generic Score Webhook (POST)</label>
+                  <div class="code-pill" id="webhook-endpoint-score">http://localhost:3300/api/webhooks/score</div>
                 </div>
-              </div>
-
-              <div class="form-group">
-                <label for="ha-mode">Integration Mode</label>
-                <select id="ha-mode" class="form-control">
-                  <option value="webhook">Webhook Trigger (Recommended)</option>
-                  <option value="service">REST Service Call (/api/services/light/turn_on)</option>
-                </select>
-              </div>
-
-              <div class="form-group">
-                <label for="ha-host">Home Assistant Base URL</label>
-                <input type="text" id="ha-host" class="form-control" value="http://homeassistant.local:8123" placeholder="http://192.168.1.100:8123">
-                <small class="field-hint">Your local or Nabu Casa Home Assistant URL.</small>
-              </div>
-
-              <div class="form-group" id="group-ha-webhook">
-                <label for="ha-webhook-id">Webhook ID</label>
-                <input type="text" id="ha-webhook-id" class="form-control" value="game_day_score_celebration">
-                <small class="field-hint">Used in Home Assistant's webhook trigger.</small>
-              </div>
-
-              <div class="form-group" id="group-ha-entity">
-                <label for="ha-entity-id">Target Light Entity ID</label>
-                <input type="text" id="ha-entity-id" class="form-control" value="light.living_room_lights" placeholder="light.living_room_lights">
-              </div>
-
-              <div class="form-group" id="group-ha-token" style="display: none;">
-                <label for="ha-token">Long-Lived Access Token</label>
-                <input type="password" id="ha-token" class="form-control" placeholder="Bearer eyJhbGciOi...">
-              </div>
-
-              <div class="form-actions">
-                <button id="btn-save-ha" class="btn btn-primary">Save HA Settings</button>
-                <button id="btn-test-ha" class="btn btn-secondary">Test HA Trigger</button>
-              </div>
-            </div>
-
-            <!-- Copyable Automations.yaml -->
-            <div class="yaml-preview-col">
-              <div class="yaml-header">
-                <h4>Home Assistant automations.yaml Snippet</h4>
-                <button id="btn-copy-yaml" class="btn btn-xs btn-outline">📋 Copy YAML</button>
-              </div>
-              <p class="yaml-desc">Copy and paste this into your Home Assistant <code>automations.yaml</code> file or Automation UI editor:</p>
-              <pre class="code-block" id="ha-yaml-block"><code>Loading YAML snippet...</code></pre>
-            </div>
-          </div>
-        </div>
-
-        <!-- Tab 3: Webhook Ingestion API -->
-        <div class="tab-panel" id="tab-webhook-studio">
-          <div class="webhook-studio-grid">
-            <div class="webhook-info-col">
-              <h3>Live Score Webhook Ingestion</h3>
-              <p class="panel-desc">Configure your sports score feeds, ESPN webhooks, or custom relays to post events directly to Game Day Lights.</p>
-
-              <div class="endpoint-card">
-                <div class="endpoint-badge">POST</div>
-                <code class="endpoint-url" id="webhook-url-display">http://localhost:3300/api/webhooks/score</code>
-                <button id="btn-copy-webhook-url" class="btn btn-xs btn-outline">Copy</button>
-              </div>
-
-              <div class="endpoint-card">
-                <div class="endpoint-badge">POST (ESPN)</div>
-                <code class="endpoint-url" id="webhook-espn-url-display">http://localhost:3300/api/webhooks/espn</code>
-                <button id="btn-copy-espn-url" class="btn btn-xs btn-outline">Copy</button>
-              </div>
-
-              <h4>Supported Webhook Payload Format</h4>
-              <pre class="code-block"><code>{
-  "team": "canes", // canes | wolfpack | vikings | vols
-  "event": "goal", // goal | touchdown | field_goal
-  "player": "Sebastian Aho",
-  "scoreTeam": 4,
-  "scoreOpponent": 2
-}</code></pre>
-            </div>
-
-            <!-- Webhook Interactive Tester -->
-            <div class="webhook-tester-col">
-              <h4>Test Inbound Webhook Payload</h4>
-              <p class="panel-desc">Send a mock inbound webhook directly to the server to test how the score detector responds.</p>
-
-              <div class="form-group">
-                <label for="test-webhook-payload">JSON Payload</label>
-                <textarea id="test-webhook-payload" class="form-control code-textarea" rows="8">{
+                <div class="form-group">
+                  <label>ESPN Webhook Endpoint (POST)</label>
+                  <div class="code-pill" id="webhook-endpoint-espn">http://localhost:3300/api/webhooks/espn</div>
+                </div>
+                <div class="form-group">
+                  <label for="test-webhook-payload">Test Webhook Payload (JSON)</label>
+                  <textarea id="test-webhook-payload" rows="6" class="payload-textarea">{
   "team": "canes",
   "event": "GOAL",
-  "player": "Martin Necas",
-  "scoreTeam": 4,
-  "scoreOpponent": 2
+  "player": "Sebastian Aho",
+  "scoreTeam": 3,
+  "scoreOpponent": 0
 }</textarea>
-              </div>
-
-              <div class="form-actions">
-                <button id="btn-send-test-webhook" class="btn btn-primary">
-                  <span>🚀 Send Inbound Webhook</span>
-                </button>
-                <div class="preset-dropdown-wrap">
-                  <button id="btn-preset-canes" class="btn btn-xs btn-ghost">Canes Goal</button>
-                  <button id="btn-preset-wolfpack" class="btn btn-xs btn-ghost">Wolfpack TD</button>
-                  <button id="btn-preset-vols" class="btn btn-xs btn-ghost">Vols TD</button>
-                  <button id="btn-preset-vikings" class="btn btn-xs btn-ghost">Vikings TD</button>
+                </div>
+                <div class="form-actions">
+                  <button id="btn-dispatch-test-webhook" class="btn btn-primary">
+                    <span>📡 Dispatch Test Webhook</span>
+                  </button>
+                  <button id="btn-preset-canes" class="btn btn-xs btn-outline">Preset Canes</button>
+                  <button id="btn-preset-wolfpack" class="btn btn-xs btn-outline">Preset Wolfpack</button>
+                  <button id="btn-preset-vikings" class="btn btn-xs btn-outline">Preset Vikings</button>
+                  <button id="btn-preset-vols" class="btn btn-xs btn-outline">Preset Vols</button>
                 </div>
               </div>
 
-              <div id="test-webhook-result" class="test-result-box hidden"></div>
+              <div class="info-card-col">
+                <div class="card card-inner">
+                  <h4>cURL Webhook Example</h4>
+                  <pre class="yaml-code-block"><code>curl -X POST http://localhost:3300/api/webhooks/score \
+  -H "Content-Type: application/json" \
+  -d '{
+    "team": "canes",
+    "event": "GOAL",
+    "scoreTeam": 3,
+    "scoreOpponent": 0
+  }'</code></pre>
+                </div>
+              </div>
             </div>
           </div>
-        </div>
 
-        <!-- Tab 4: Live Logs -->
-        <div class="tab-panel" id="tab-live-logs">
-          <div class="logs-header">
-            <h3>Live Telemetry & Activity Feed</h3>
-            <div class="logs-actions">
-              <button id="btn-clear-logs" class="btn btn-xs btn-secondary">Clear View</button>
+          <!-- Tab 5: Activity & Automation Logs -->
+          <div class="tab-panel" id="tab-live-logs">
+            <div class="logs-header-bar">
+              <div class="logs-title">
+                <span class="logs-live-dot pulsing"></span>
+                <span>Live Event Stream & Lighting Telemetry</span>
+              </div>
+              <div class="logs-actions">
+                <button id="btn-clear-logs" class="btn btn-xs btn-outline">Clear Logs</button>
+              </div>
+            </div>
+            <div class="logs-terminal" id="logs-container">
+              <div class="log-entry log-system">
+                <span class="log-time">[Ready]</span>
+                <span class="log-msg">Game Day Lights Engine initialized. Waiting for game events...</span>
+              </div>
             </div>
           </div>
-          <div class="logs-container" id="logs-container">
-            <!-- Dynamically populated -->
-          </div>
-        </div>
-          </section>
-        </div>
+        </section>
       </div>
     </div>
+  </div>
 
+  <!-- Live Celebration YouTube Audio Widget (Tennessee, NC State, Vikings, Canes) -->
+  <aside id="yt-celebration-widget" class="yt-celebration-widget yt-rocky-top-widget yt-theme-wolfpack yt-hidden" aria-label="Celebration Audio Player">
+    <div class="yt-widget-header" id="yt-widget-header">
+      <div class="yt-widget-title-area">
+        <span class="yt-badge" id="yt-widget-badge">🐺 LIVE CELEBRATION AUDIO</span>
+        <span class="yt-title-text" id="yt-widget-title">NC State Fight Song (0:12)</span>
+      </div>
+      <button id="btn-close-yt-widget" class="yt-widget-close-btn" type="button" aria-label="Stop audio" title="Stop celebration audio">&times;</button>
+    </div>
+    <div class="yt-player-frame-wrap">
+      <div id="yt-player-rocky-top"></div>
+      <div id="yt-player-wolfpack" style="display: none;"></div>
+      <div id="yt-player-vikings" style="display: none;"></div>
+      <div id="yt-player-canes" style="display: none;"></div>
+    </div>
+    <div class="yt-widget-footer">
+      <span class="yt-status-tag" id="yt-widget-status">Playing from 0:12</span>
+      <span class="yt-source-link" id="yt-widget-source">YouTube: kENBfEHJUCc</span>
+    </div>
+  </aside>
 
+  <!-- YouTube IFrame Player API -->
+  <script src="https://www.youtube.com/iframe_api"></script>
   <script src="app.js"></script>
 </body>
 </html>

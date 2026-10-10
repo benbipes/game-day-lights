@@ -25,22 +25,37 @@ export const TEAMS = {
         [200, 16, 46],
         [150, 0, 0]
       ],
-      durationMs: 12000,
+      durationMs: 20000,
       flashIntervalMs: 250,
       audioKey: 'nhl_goal_horn',
       celebrationTitle: 'CANES GOAL!',
-      celebrationTagline: 'THE SIREN SOUNDS IN RALEIGH! 🚨',
-      soundDescription: 'Emergency warning siren & NHL air horn blast'
+      celebrationTagline: 'THE SIREN SOUNDS IN RALEIGH! 🚨 (Rock You Like A Hurricane from 1:06)',
+      soundDescription: 'Scorpions - "Rock You Like A Hurricane" (audio from 1:06)'
     },
     defaultMatch: {
-      opponent: 'New York Rangers',
-      opponentShort: 'NYR',
-      homeAway: 'home',
-      scoreTeam: 3,
-      scoreOpponent: 2,
-      period: '3rd Period',
-      clock: '04:12',
-      lastEvent: 'GOAL: Sebastian Aho (Slap Shot, assists: Teravainen, Slavin)'
+      opponent: 'Florida Panthers',
+      opponentShort: 'FLA',
+      homeAway: 'away',
+      scoreTeam: 2,
+      scoreOpponent: 0,
+      period: '1st Period',
+      clock: '14:36',
+      winProbability: 74,
+      pregameWinProbability: 74,
+      broadcast: 'PEACOCK',
+      odds: {
+        provider: 'DraftKings',
+        details: '3.5',
+        overUnder: '8.5',
+        moneyLineHome: '-800',
+        moneyLineAway: '+550'
+      },
+      lastEvent: 'Upcoming Matchup: Carolina Hurricanes at Florida Panthers - Sun, September 20th at 7:00 PM EDT',
+      upcomingGames: [
+        { desc: 'Sun, 9/20 · at FLA (7:00 PM)', opponent: 'FLA', isHome: false, dateStr: 'Sun, 9/20' },
+        { desc: 'Tue, 9/22 · vs FLA (7:00 PM)', opponent: 'FLA', isHome: true, dateStr: 'Tue, 9/22' },
+        { desc: 'Thu, 9/24 · vs NSH (7:00 PM)', opponent: 'NSH', isHome: true, dateStr: 'Thu, 9/24' }
+      ]
     }
   },
 
@@ -68,22 +83,27 @@ export const TEAMS = {
         [255, 30, 30],
         [255, 255, 255]
       ],
-      durationMs: 12000,
+      durationMs: 20000,
       flashIntervalMs: 220,
       audioKey: 'wolfpack_touchdown',
       celebrationTitle: 'TOUCHDOWN WOLFPACK!',
-      celebrationTagline: 'CARTER-FINLEY STADIUM ERUPTS! 🐺',
-      soundDescription: 'Wolfpack howl siren & stadium touchdown burst'
+      celebrationTagline: 'CARTER-FINLEY STADIUM ERUPTS! 🐺 (NC State Fight Song from 0:12)',
+      soundDescription: 'NC State Fight Song performance (audio from 0:12)'
     },
     defaultMatch: {
-      opponent: 'North Carolina Tar Heels',
-      opponentShort: 'UNC',
-      homeAway: 'home',
-      scoreTeam: 28,
-      scoreOpponent: 20,
+      opponent: 'Vanderbilt Commodores',
+      opponentShort: 'VANDY',
+      homeAway: 'away',
+      scoreTeam: 24,
+      scoreOpponent: 17,
       period: '4th Quarter',
       clock: '02:45',
-      lastEvent: 'TOUCHDOWN: KC Concepcion 42 yd pass from Grayson McCall'
+      lastEvent: 'Upcoming Matchup: NC State Wolfpack at Vanderbilt Commodores - Sat, September 19th at 12:00 PM EDT',
+      upcomingGames: [
+        { desc: 'Sat, 9/19 · at VANDY (12:00 PM)', opponent: 'VANDY', isHome: false, dateStr: 'Sat, 9/19' },
+        { desc: 'Sat, 9/26 · vs APP (2:00 PM)', opponent: 'APP', isHome: true, dateStr: 'Sat, 9/26' },
+        { desc: 'Sat, 10/3 · vs LOU (3:30 PM)', opponent: 'LOU', isHome: true, dateStr: 'Sat, 10/3' }
+      ]
     }
   },
 
@@ -111,22 +131,27 @@ export const TEAMS = {
         [125, 60, 205], // Vivid Purple
         [255, 225, 90]  // Bright Gold
       ],
-      durationMs: 14000,
+      durationMs: 20000,
       flashIntervalMs: 280,
       audioKey: 'gjallarhorn',
       celebrationTitle: 'VIKINGS TOUCHDOWN!',
-      celebrationTagline: 'SKOL! THE GJALLARHORN SOUNDS! ⚔️',
-      soundDescription: 'Resonant acoustic Gjallarhorn deep horn and Skol chant'
+      celebrationTagline: 'SKOL! THE GJALLARHORN SOUNDS! ⚔️ (Official Fight Song from 0:11)',
+      soundDescription: 'Official "Skol Vikings" Fight Song performance (audio from 0:11)'
     },
     defaultMatch: {
-      opponent: 'Green Bay Packers',
-      opponentShort: 'GB',
-      homeAway: 'home',
+      opponent: 'Chicago Bears',
+      opponentShort: 'CHI',
+      homeAway: 'away',
       scoreTeam: 24,
       scoreOpponent: 17,
       period: '4th Quarter',
       clock: '03:18',
-      lastEvent: 'TOUCHDOWN: Justin Jefferson 24 yd catch from Sam Darnold'
+      lastEvent: 'Upcoming Matchup: Minnesota Vikings at Chicago Bears - Sun, September 20th at 1:00 PM EDT',
+      upcomingGames: [
+        { desc: 'Sun, 9/20 · at CHI (1:00 PM)', opponent: 'CHI', isHome: false, dateStr: 'Sun, 9/20' },
+        { desc: 'Sun, 9/27 · at TB (1:00 PM)', opponent: 'TB', isHome: false, dateStr: 'Sun, 9/27' },
+        { desc: 'Sun, 10/4 · vs MIA (1:00 PM)', opponent: 'MIA', isHome: true, dateStr: 'Sun, 10/4' }
+      ]
     }
   },
 
@@ -154,22 +179,27 @@ export const TEAMS = {
         [255, 100, 0],
         [88, 89, 91]
       ],
-      durationMs: 14000,
+      durationMs: 20000,
       flashIntervalMs: 250,
       audioKey: 'rocky_top',
       celebrationTitle: 'TOUCHDOWN TENNESSEE!',
       celebrationTagline: 'ROCKY TOP YOU\'LL ALWAYS BE HOME SWEET HOME TO ME! 🍊🏈',
-      soundDescription: 'Synthesized Rocky Top brass march & Neyland Stadium touchdown cannon'
+      soundDescription: 'The Osborne Brothers - "Rocky Top" live performance (audio from 0:42)'
     },
     defaultMatch: {
-      opponent: 'Alabama Crimson Tide',
-      opponentShort: 'BAMA',
+      opponent: 'Kennesaw State Owls',
+      opponentShort: 'KSU',
       homeAway: 'home',
       scoreTeam: 35,
-      scoreOpponent: 28,
+      scoreOpponent: 10,
       period: '4th Quarter',
       clock: '01:15',
-      lastEvent: 'TOUCHDOWN: Squirrel White 38 yd pass from Nico Iamaleava'
+      lastEvent: 'Upcoming Matchup: Kennesaw State Owls at Tennessee Volunteers - Sat, September 19th at 4:00 PM EDT',
+      upcomingGames: [
+        { desc: 'Sat, 9/19 · vs KSU (4:00 PM)', opponent: 'KSU', isHome: true, dateStr: 'Sat, 9/19' },
+        { desc: 'Sat, 9/26 · vs TEX (3:30 PM)', opponent: 'TEX', isHome: true, dateStr: 'Sat, 9/26' },
+        { desc: 'Sat, 10/3 · vs AUB (3:30 PM)', opponent: 'AUB', isHome: true, dateStr: 'Sat, 10/3' }
+      ]
     }
   }
 };
@@ -204,7 +234,7 @@ export const DEFAULT_USER_CONFIG = {
     activeTeam: 'canes',
     ambientBrightness: 220,
     celebrationBrightness: 254,
-    celebrationDurationSeconds: 12,
+    celebrationDurationSeconds: 20,
     soundEnabled: true,
     soundVolume: 0.8
   }
