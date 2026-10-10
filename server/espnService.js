@@ -7,6 +7,8 @@ export class EspnService {
     this.lightService = lightService;
     this.onMatchesUpdate = null;
     this.pollingInterval = null;
+    this.fastPollingInterval = null;
+    this.isFastPollingActive = false;
 
     // Current match state per team
     this.matches = {};
@@ -36,6 +38,8 @@ export class EspnService {
         pregameWinProbability: 50.0,
         winProbability: 50.0,
         isLive: false,
+        eventId: null,
+        hasFetchedRealData: false,
         source: 'Initializing',
         lastUpdated: new Date().toISOString()
       };
@@ -69,7 +73,8 @@ export class EspnService {
 
     try {
       const settled = await Promise.allSettled(sportFeeds.map(async feed => {
-        const url = `https://site.api.espn.com/apis/site/v2/sports/${feed.path}/scoreboard${feed.params}`;
+        const sep = feed.params.includes('?') ? '&' : '?';
+        const url = `https://site.api.espn.com/apis/site/v2/sports/${feed.path}/scoreboard${feed.params}${sep}_t=${now}`;
         const res = await fetch(url, { signal: AbortSignal.timeout(3500) });
         if (!res.ok) return [];
         const data = await res.json();
@@ -153,19 +158,212 @@ export class EspnService {
     }
   }
 
-  startPolling(intervalMs = 30000) {
-    if (this.pollingInterval) clearInterval(this.pollingInterval);
+  startPolling(intervalMs = 30000, fastIntervalMs = 3500) {
+    this.stopPolling();
+    this.normalIntervalMs = intervalMs;
+    this.fastIntervalMs = fastIntervalMs;
+
     // Initial fetch immediately
     this.refreshAllGames().catch(() => {});
+
+    // Standard background poller across all configured teams (default 30s)
     this.pollingInterval = setInterval(() => {
       this.refreshAllGames().catch(() => {});
-    }, intervalMs);
+    }, this.normalIntervalMs);
+
+    // Adaptive High-Frequency Live Poller (every 3.5s) for live in-progress games
+    this.fastPollingInterval = setInterval(() => {
+      this.fastPollLiveGames().catch(() => {});
+    }, this.fastIntervalMs);
   }
 
   stopPolling() {
     if (this.pollingInterval) {
       clearInterval(this.pollingInterval);
       this.pollingInterval = null;
+    }
+    if (this.fastPollingInterval) {
+      clearInterval(this.fastPollingInterval);
+      this.fastPollingInterval = null;
+    }
+  }
+
+  // Adaptive High-Frequency poller: when any game is LIVE, poll every 3.5s
+  async fastPollLiveGames() {
+    if (this.isFastPollingActive) return;
+
+    // Check active team and all teams for live games
+    const activeTeamId = this.lightService?.currentTeamId;
+    const targetTeamIds = new Set();
+
+    if (activeTeamId) {
+      const activeMatch = this.matches[activeTeamId];
+      if (activeMatch?.isLive || activeMatch?.gameState === 'in') {
+        targetTeamIds.add(activeTeamId);
+      }
+    }
+
+    for (const [teamId, match] of Object.entries(this.matches)) {
+      if (match?.isLive || match?.gameState === 'in') {
+        targetTeamIds.add(teamId);
+      }
+    }
+
+    if (targetTeamIds.size === 0) {
+      return; // No live games currently in progress
+    }
+
+    this.isFastPollingActive = true;
+    try {
+      const promises = Array.from(targetTeamIds).map(tId => this.fetchLiveGameFast(tId));
+      await Promise.allSettled(promises);
+      if (this.onMatchesUpdate) {
+        this.onMatchesUpdate(this.matches);
+      }
+    } finally {
+      this.isFastPollingActive = false;
+    }
+  }
+
+  // Fast single-game poller (~120ms round-trip, direct summary, bypasses CDN)
+  async fetchLiveGameFast(teamId) {
+    const team = TEAMS[teamId];
+    if (!team) return null;
+    const prevMatch = this.matches[teamId];
+    if (!prevMatch) return null;
+
+    const eventId = prevMatch.eventId;
+    if (!eventId || !team.sportPath) {
+      return this.fetchTeamGame(teamId);
+    }
+
+    try {
+      const now = Date.now();
+      const sumUrl = `https://site.api.espn.com/apis/site/v2/sports/${team.sportPath}/summary?event=${eventId}&_t=${now}`;
+      const sumRes = await fetch(sumUrl, { signal: AbortSignal.timeout(3000) });
+      if (!sumRes.ok) {
+        return prevMatch;
+      }
+      const summaryData = await sumRes.json();
+      const comp = summaryData?.header?.competitions?.[0];
+      if (!comp) return prevMatch;
+
+      const state = comp.status?.type?.state || 'in';
+      const isLive = state === 'in';
+      const isFinal = state === 'post';
+
+      const teamComp = comp.competitors?.find(c =>
+        String(c.team?.id) === String(team.espnId) ||
+        (c.team?.displayName && c.team.displayName.toLowerCase().includes(team.short.toLowerCase()))
+      ) || comp.competitors?.[0];
+      const oppComp = comp.competitors?.find(c => c !== teamComp) || comp.competitors?.[1];
+
+      let rawScoreTeam = teamComp?.score !== undefined ? parseInt(teamComp.score, 10) : prevMatch.scoreTeam;
+      let rawScoreOpp = oppComp?.score !== undefined ? parseInt(oppComp.score, 10) : prevMatch.scoreOpponent;
+
+      let detail = comp.status?.type?.detail || comp.status?.type?.description || prevMatch.statusDetail;
+      let clock = comp.status?.displayClock || prevMatch.clock;
+      let period = prevMatch.period;
+      if (isLive) {
+        period = comp.status?.period ? (team.sport.includes('Football') ? `Q${comp.status.period}` : `Period ${comp.status.period}`) : 'Live';
+      } else if (isFinal) {
+        period = 'Final';
+        clock = 'Final';
+      }
+
+      let lastEventText = prevMatch.lastEvent;
+      const scoringPlays = summaryData?.scoringPlays;
+      if (Array.isArray(scoringPlays) && scoringPlays.length > 0) {
+        const lastPlay = scoringPlays[scoringPlays.length - 1];
+        if (lastPlay?.text) {
+          lastEventText = lastPlay.text;
+        }
+      } else if (summaryData?.drives?.current?.plays?.length) {
+        const latestDrivePlay = summaryData.drives.current.plays.slice(-1)[0]?.text;
+        if (latestDrivePlay) lastEventText = latestDrivePlay;
+      }
+
+      let winProbability = prevMatch.winProbability;
+      const predictor = summaryData.predictor;
+      const winProbArray = summaryData.winprobability;
+      if (winProbArray && winProbArray.length > 0) {
+        const latest = winProbArray[winProbArray.length - 1];
+        if (teamComp?.homeAway === 'home' && latest.homeWinPercentage !== undefined) {
+          winProbability = parseFloat((latest.homeWinPercentage * 100).toFixed(1));
+        } else if (teamComp?.homeAway === 'away' && latest.homeWinPercentage !== undefined) {
+          winProbability = parseFloat(((1 - latest.homeWinPercentage) * 100).toFixed(1));
+        }
+      } else if (predictor?.homeTeam?.gameProjection !== undefined) {
+        const proj = predictor.homeTeam.gameProjection;
+        winProbability = teamComp?.homeAway === 'home' ? parseFloat(proj.toFixed(1)) : parseFloat((100 - proj).toFixed(1));
+      } else {
+        winProbability = this.calculateLiveWinProbability({
+          scoreTeam: rawScoreTeam,
+          scoreOpponent: rawScoreOpp,
+          sport: team.sport,
+          period,
+          pregameWinProbability: prevMatch.pregameWinProbability || 50.0,
+          gameState: state
+        });
+      }
+
+      const statusType = isLive ? 'LIVE' : (isFinal ? 'FINAL' : prevMatch.status);
+
+      const newMatch = {
+        ...prevMatch,
+        eventId: String(eventId),
+        hasFetchedRealData: true,
+        status: statusType,
+        gameState: state,
+        statusDetail: detail,
+        period,
+        clock,
+        scoreTeam: rawScoreTeam ?? 0,
+        scoreOpponent: rawScoreOpp ?? 0,
+        winProbability,
+        lastEvent: lastEventText,
+        isLive,
+        lastUpdated: new Date().toISOString()
+      };
+
+      // Score Delta Trigger: If game is LIVE and our team score increased, fire Hue lights immediately!
+      if (prevMatch && prevMatch.hasFetchedRealData && newMatch.isLive) {
+        if (typeof prevMatch.scoreTeam === 'number' && newMatch.scoreTeam > prevMatch.scoreTeam) {
+          const delta = newMatch.scoreTeam - prevMatch.scoreTeam;
+          const sportStr = `${team?.sport || ''} ${team?.league || ''} ${newMatch?.sport || ''} ${newMatch?.league || ''} ${teamId}`.toLowerCase();
+          const isHockey = sportStr.includes('hockey') || sportStr.includes('nhl') || teamId === 'canes';
+          const isFootball = sportStr.includes('football') || sportStr.includes('ncaaf') || sportStr.includes('nfl');
+
+          let scoreType = 'SCORE';
+          if (isHockey) {
+            scoreType = 'GOAL';
+          } else if (isFootball) {
+            scoreType = delta >= 6 ? 'TOUCHDOWN' : (delta === 3 ? 'FIELD GOAL' : (delta === 2 ? 'SAFETY' : (delta === 1 ? 'EXTRA POINT' : 'TOUCHDOWN')));
+          } else {
+            scoreType = delta >= 6 ? 'TOUCHDOWN' : (delta === 3 ? 'FIELD GOAL' : 'GOAL');
+          }
+
+          this.lightService.addLog('Live ESPN Fast Poll', 'LIVE_SCORE_DETECTED', {
+            team: team.name,
+            delta,
+            newScore: `${newMatch.scoreTeam} - ${newMatch.scoreOpponent}`,
+            headline: newMatch.lastEvent
+          });
+
+          this.lightService.triggerCelebration(teamId, {
+            type: scoreType,
+            player: newMatch.lastEvent?.includes('by') ? newMatch.lastEvent.split('by')[1].trim() : 'Live Play',
+            scoreTeam: newMatch.scoreTeam,
+            scoreOpponent: newMatch.scoreOpponent,
+            summary: newMatch.lastEvent
+          });
+        }
+      }
+
+      this.matches[teamId] = newMatch;
+      return newMatch;
+    } catch (err) {
+      return prevMatch;
     }
   }
 
@@ -195,12 +393,15 @@ export class EspnService {
       // 1. Check today's league scoreboard
       if (team.sportPath) {
         try {
+          const now = Date.now();
           let sbUrl = `https://site.api.espn.com/apis/site/v2/sports/${team.sportPath}/scoreboard`;
           if (team.sportPath.includes('college-football')) {
             sbUrl += '?groups=80&limit=100';
           } else if (team.sportPath.includes('college-basketball')) {
             sbUrl += '?groups=50&limit=100';
           }
+          const sep = sbUrl.includes('?') ? '&' : '?';
+          sbUrl += `${sep}_t=${now}`;
           const sbRes = await fetch(sbUrl, { signal: AbortSignal.timeout(4500) });
           if (sbRes.ok) {
             const sbData = await sbRes.json();
@@ -217,11 +418,14 @@ export class EspnService {
         }
       }
 
-      // 2. Query team official schedule to find upcoming, live, and recent games
+      // Check if scoreboard already found an active in-progress game
+      const scoreboardIsLive = event?.competitions?.[0]?.status?.type?.state === 'in';
+
+      // 2. Query team official schedule only if not already active LIVE
       let schedEvents = [];
-      if (team.sportPath && team.espnId) {
+      if (!scoreboardIsLive && team.sportPath && team.espnId) {
         try {
-          const schedUrl = `https://site.api.espn.com/apis/site/v2/sports/${team.sportPath}/teams/${team.espnId}/schedule`;
+          const schedUrl = `https://site.api.espn.com/apis/site/v2/sports/${team.sportPath}/teams/${team.espnId}/schedule?_t=${Date.now()}`;
           const schedRes = await fetch(schedUrl, { signal: AbortSignal.timeout(4500) });
           if (schedRes.ok) {
             const schedData = await schedRes.json();
@@ -317,7 +521,7 @@ export class EspnService {
       let summaryData = null;
       if (team.sportPath && event.id) {
         try {
-          const sumUrl = `https://site.api.espn.com/apis/site/v2/sports/${team.sportPath}/summary?event=${event.id}`;
+          const sumUrl = `https://site.api.espn.com/apis/site/v2/sports/${team.sportPath}/summary?event=${event.id}&_t=${Date.now()}`;
           const sumRes = await fetch(sumUrl, { signal: AbortSignal.timeout(3500) });
           if (sumRes.ok) {
             summaryData = await sumRes.json();
@@ -419,6 +623,8 @@ export class EspnService {
       }
 
       const newMatch = {
+        eventId: event.id ? String(event.id) : (prevMatch?.eventId || null),
+        hasFetchedRealData: true,
         teamId,
         teamName: team.name,
         teamShort: team.short,
@@ -488,7 +694,7 @@ export class EspnService {
               });
             }
           }
-          return team.defaultMatch?.upcomingGames || [];
+          return prevMatch?.upcomingGames || team.defaultMatch?.upcomingGames || [];
         })(),
         isLive,
         source: 'ESPN Live Sports',
@@ -496,9 +702,22 @@ export class EspnService {
       };
 
       // Score Delta Trigger: If game is LIVE and team score increased, fire Hue lights!
-      if (prevMatch && prevMatch.isLive && newMatch.isLive) {
-        if (newMatch.scoreTeam > prevMatch.scoreTeam) {
+      if (prevMatch && prevMatch.hasFetchedRealData && newMatch.isLive) {
+        if (typeof prevMatch.scoreTeam === 'number' && newMatch.scoreTeam > prevMatch.scoreTeam) {
           const delta = newMatch.scoreTeam - prevMatch.scoreTeam;
+          const sportStr = `${team?.sport || ''} ${team?.league || ''} ${newMatch?.sport || ''} ${newMatch?.league || ''} ${teamId}`.toLowerCase();
+          const isHockey = sportStr.includes('hockey') || sportStr.includes('nhl') || teamId === 'canes';
+          const isFootball = sportStr.includes('football') || sportStr.includes('ncaaf') || sportStr.includes('nfl');
+
+          let scoreType = 'SCORE';
+          if (isHockey) {
+            scoreType = 'GOAL';
+          } else if (isFootball) {
+            scoreType = delta >= 6 ? 'TOUCHDOWN' : (delta === 3 ? 'FIELD GOAL' : (delta === 2 ? 'SAFETY' : (delta === 1 ? 'EXTRA POINT' : 'TOUCHDOWN')));
+          } else {
+            scoreType = delta >= 6 ? 'TOUCHDOWN' : (delta === 3 ? 'FIELD GOAL' : 'GOAL');
+          }
+
           this.lightService.addLog('Live ESPN', 'LIVE_SCORE_DETECTED', {
             team: team.name,
             delta,
@@ -506,8 +725,8 @@ export class EspnService {
             headline: newMatch.lastEvent
           });
           this.lightService.triggerCelebration(teamId, {
-            type: delta >= 6 ? 'TOUCHDOWN' : (delta === 3 ? 'FIELD GOAL' : 'GOAL'),
-            player: 'Live Play',
+            type: scoreType,
+            player: newMatch.lastEvent?.includes('by') ? newMatch.lastEvent.split('by')[1].trim() : 'Live Play',
             scoreTeam: newMatch.scoreTeam,
             scoreOpponent: newMatch.scoreOpponent,
             summary: newMatch.lastEvent

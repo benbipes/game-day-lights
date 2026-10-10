@@ -3479,12 +3479,12 @@ async function fetchTickerGames(forceRefresh = false) {
 
   // Fallback for standalone / GitHub Pages: direct ESPN scoreboards
   if (!games || games.length === 0) {
-    try {
+      const now = Date.now();
       const endpoints = [
-        { sport: 'College Football', league: 'NCAAF', sportPath: 'football/college-football', url: 'https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?groups=80&limit=100' },
-        { sport: 'Football', league: 'NFL', sportPath: 'football/nfl', url: 'https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard' },
-        { sport: 'Hockey', league: 'NHL', sportPath: 'hockey/nhl', url: 'https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard' },
-        { sport: 'Baseball', league: 'MLB', sportPath: 'baseball/mlb', url: 'https://site.api.espn.com/apis/site/v2/sports/baseball/mlb/scoreboard' }
+        { sport: 'College Football', league: 'NCAAF', sportPath: 'football/college-football', url: `https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?groups=80&limit=100&_t=${now}` },
+        { sport: 'Football', league: 'NFL', sportPath: 'football/nfl', url: `https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard?_t=${now}` },
+        { sport: 'Hockey', league: 'NHL', sportPath: 'hockey/nhl', url: `https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard?_t=${now}` },
+        { sport: 'Baseball', league: 'MLB', sportPath: 'baseball/mlb', url: `https://site.api.espn.com/apis/site/v2/sports/baseball/mlb/scoreboard?_t=${now}` }
       ];
 
       const settled = await Promise.allSettled(endpoints.map(async (ep) => {
@@ -4335,7 +4335,7 @@ async function fetchEspnDirectForTeam(teamId) {
   if (!team || !team.sportPath || !team.espnId) return null;
 
   try {
-    const schedUrl = `https://site.api.espn.com/apis/site/v2/sports/${team.sportPath}/teams/${team.espnId}/schedule`;
+    const schedUrl = `https://site.api.espn.com/apis/site/v2/sports/${team.sportPath}/teams/${team.espnId}/schedule?_t=${Date.now()}`;
     const res = await fetch(schedUrl);
     if (!res.ok) return null;
 
@@ -4396,7 +4396,7 @@ async function fetchEspnDirectForTeam(teamId) {
     let summaryData = null;
     if (team.sportPath && event.id) {
       try {
-        const sumUrl = `https://site.api.espn.com/apis/site/v2/sports/${team.sportPath}/summary?event=${event.id}`;
+        const sumUrl = `https://site.api.espn.com/apis/site/v2/sports/${team.sportPath}/summary?event=${event.id}&_t=${Date.now()}`;
         const sumRes = await fetch(sumUrl);
         if (sumRes.ok) summaryData = await sumRes.json();
       } catch (sumErr) {}
@@ -4620,6 +4620,13 @@ function initApp() {
     fetchLiveSports(false);
     fetchTickerGames(false);
   }, 30000);
+
+  // High-frequency live score refresh (every 5 seconds) when active game is LIVE
+  setInterval(() => {
+    if (state.match && state.match.isLive) {
+      fetchLiveSports(false);
+    }
+  }, 5000);
 
   // Initialize Tennessee Rocky Top YouTube Audio Engine
   initRockyTopYouTubePlayer();
