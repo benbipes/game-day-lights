@@ -3479,6 +3479,7 @@ async function fetchTickerGames(forceRefresh = false) {
 
   // Fallback for standalone / GitHub Pages: direct ESPN scoreboards
   if (!games || games.length === 0) {
+    try {
       const now = Date.now();
       const endpoints = [
         { sport: 'College Football', league: 'NCAAF', sportPath: 'football/college-football', url: `https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?groups=80&limit=100&_t=${now}` },
@@ -3564,10 +3565,8 @@ async function fetchTickerGames(forceRefresh = false) {
     }
   }
 
-  if (games && games.length > 0) {
-    tickerGamesList = games;
-    renderTickerCards();
-  }
+  tickerGamesList = games || [];
+  renderTickerCards();
 
   if (refreshBtn) {
     setTimeout(() => { refreshBtn.classList.remove('spinning'); }, 500);
@@ -3620,8 +3619,10 @@ function renderTickerCards() {
     const isFinal = game.status === 'FINAL' || game.gameState === 'post';
 
     // Is this game the currently armed game?
+    const homeName = (game.homeTeam?.name || '').toLowerCase();
+    const awayName = (game.awayTeam?.name || '').toLowerCase();
     const isArmed = (activeEspnId && (String(game.homeTeam?.id) === activeEspnId || String(game.awayTeam?.id) === activeEspnId)) ||
-      (activeShort && (game.homeTeam?.name.toLowerCase().includes(activeShort) || game.awayTeam?.name.toLowerCase().includes(activeShort)));
+      (activeShort && (homeName.includes(activeShort) || awayName.includes(activeShort)));
 
     let statusDisplay = game.statusDetail || 'Upcoming';
     if (isLive) {
