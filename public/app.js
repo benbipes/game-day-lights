@@ -1461,8 +1461,8 @@ function calculateVisualizerFixtureColors({ effect = 'alternating', palette = []
   switch (effect) {
     case 'scatter': {
       fixtures.forEach((id, idx) => {
-        const rand = (idx * 2 + step * 3 + Math.floor(step / 2)) % len;
-        assignments[id] = palette[rand];
+        const colorIdx = (idx + step + Math.floor(Math.random() * len)) % len;
+        assignments[id] = palette[colorIdx];
       });
       break;
     }
@@ -1473,18 +1473,26 @@ function calculateVisualizerFixtureColors({ effect = 'alternating', palette = []
       break;
     }
     case 'pulse': {
+      // High-intensity stadium emergency pulse & strobe:
+      // Alternates rotating opposite team colors between odd and even bulbs every step,
+      // punctuated by full-room team color explosions and blinding white flashes!
       const isBurst = step % 4 === 2;
       const isAllWhiteBurst = step % 8 === 6;
+
+      const cycle = Math.floor(step / 2);
+      const color1 = palette[cycle % len];
+      const color2 = palette[(cycle + 1) % len] || [255, 255, 255];
+      const burstColor = palette[Math.floor(step / 4) % len] || palette[0];
+
       fixtures.forEach((id, idx) => {
         if (isAllWhiteBurst) {
-          assignments[id] = [255, 255, 255];
+          assignments[id] = [255, 255, 255]; // Blinding all-white touchdown explosion!
         } else if (isBurst) {
-          assignments[id] = palette[0];
+          assignments[id] = burstColor; // Rotating full-room team color blast!
         } else {
+          // Rapid-fire alternating color swap rotating through the team palette
           const isEvenBulb = idx % 2 === 0;
           const isEvenStep = step % 2 === 0;
-          const color1 = palette[0];
-          const color2 = palette.length > 1 ? palette[1] : [255, 255, 255];
           assignments[id] = (isEvenBulb === isEvenStep) ? color1 : color2;
         }
       });
@@ -1492,29 +1500,38 @@ function calculateVisualizerFixtureColors({ effect = 'alternating', palette = []
     }
     case 'crazy':
     case 'strobe': {
+      // Maximum energy touchdown strobe:
+      // Rapid color rotation, blinding all-white flashes, and dynamic bursts
       const phase = step % 6;
+      const rotColor = palette[Math.floor(step / 2) % len];
       if (phase === 0) {
+        // Full room blinding white flash
         fixtures.forEach(id => { assignments[id] = [255, 255, 255]; });
       } else if (phase === 3) {
-        fixtures.forEach(id => { assignments[id] = palette[0]; });
+        // Full room team color blast (rotates through palette)
+        fixtures.forEach(id => { assignments[id] = rotColor; });
       } else {
+        // Rapid alternating color swap rotating through palette
         const isOddPhase = phase % 2 === 1;
+        const colorA = palette[step % len];
+        const colorB = palette[(step + 1) % len] || [255, 255, 255];
         fixtures.forEach((id, idx) => {
           const isEvenBulb = idx % 2 === 0;
-          assignments[id] = (isEvenBulb === isOddPhase)
-            ? palette[0]
-            : (palette.length > 1 ? palette[1] : [255, 255, 255]);
+          assignments[id] = (isEvenBulb === isOddPhase) ? colorA : colorB;
         });
       }
       break;
     }
     case 'alternating':
     default: {
-      const colorA = palette[0];
-      const colorB = palette.length > 1 ? palette[1] : [255, 255, 255];
+      // Alternating dual-tone: Odd and even bulbs alternate team colors and rotate through palette
+      const shift = Math.floor(step / 2) % len;
+      const colorA = palette[shift];
+      const colorB = palette[(shift + 1) % len] || [255, 255, 255];
       const isEvenStep = step % 2 === 0;
       fixtures.forEach((id, idx) => {
-        assignments[id] = ((idx % 2 === 0) === isEvenStep) ? colorA : colorB;
+        const isEvenBulb = idx % 2 === 0;
+        assignments[id] = (isEvenBulb === isEvenStep) ? colorA : colorB;
       });
       break;
     }

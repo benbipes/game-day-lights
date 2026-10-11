@@ -1,3 +1,4 @@
+import http from 'node:http';
 import https from 'node:https';
 import { TEAMS } from './config.js';
 
@@ -65,13 +66,13 @@ export function calculateStrobeColors({
 
   switch (effect) {
     case 'scatter': {
-      // Dynamic random palette scatter: each bulb gets a random color, avoiding immediate repetition
+      // Dynamic random palette scatter with continuous color circulation
       bulbIds.forEach((id, idx) => {
         let colorIdx;
         const lastColor = lastAssignments[id];
         let attempts = 0;
         do {
-          colorIdx = (idx + Math.floor(Math.random() * paletteLen)) % paletteLen;
+          colorIdx = (idx + step + Math.floor(Math.random() * paletteLen)) % paletteLen;
           attempts++;
         } while (attempts < 5 && paletteLen > 1 && lastColor &&
                  palette[colorIdx][0] === lastColor[0] &&
@@ -90,23 +91,26 @@ export function calculateStrobeColors({
       break;
     }
     case 'pulse': {
-      // High-intensity stadium pulse & strobe:
-      // Alternates opposite team colors between odd and even bulbs every step,
+      // High-intensity stadium emergency pulse & strobe:
+      // Alternates rotating opposite team colors between odd and even bulbs every step,
       // punctuated by full-room team color explosions and blinding white flashes!
       const isBurst = step % 4 === 2;
       const isAllWhiteBurst = step % 8 === 6;
+
+      const cycle = Math.floor(step / 2);
+      const color1 = palette[cycle % paletteLen];
+      const color2 = palette[(cycle + 1) % paletteLen] || [255, 255, 255];
+      const burstColor = palette[Math.floor(step / 4) % paletteLen] || palette[0];
 
       bulbIds.forEach((id, idx) => {
         if (isAllWhiteBurst) {
           assignments[id] = [255, 255, 255]; // Blinding all-white touchdown explosion!
         } else if (isBurst) {
-          assignments[id] = palette[0]; // Full-room team color blast!
+          assignments[id] = burstColor; // Rotating full-room team color blast!
         } else {
-          // Rapid-fire alternating color swap
+          // Rapid-fire alternating color swap rotating through the team palette
           const isEvenBulb = idx % 2 === 0;
           const isEvenStep = step % 2 === 0;
-          const color1 = palette[0];
-          const color2 = palette.length > 1 ? palette[1] : [255, 255, 255];
           assignments[id] = (isEvenBulb === isEvenStep) ? color1 : color2;
         }
       });
@@ -115,31 +119,33 @@ export function calculateStrobeColors({
     case 'crazy':
     case 'strobe': {
       // Maximum energy touchdown strobe:
-      // Rapid color inversions, blinding all-white flashes, and dynamic bursts
+      // Rapid color rotation, blinding all-white flashes, and dynamic bursts
       const phase = step % 6;
+      const rotColor = palette[Math.floor(step / 2) % paletteLen];
       if (phase === 0) {
         // Full room blinding white flash
         bulbIds.forEach(id => { assignments[id] = [255, 255, 255]; });
       } else if (phase === 3) {
-        // Full room team color blast
-        bulbIds.forEach(id => { assignments[id] = palette[0]; });
+        // Full room team color blast (rotates through palette)
+        bulbIds.forEach(id => { assignments[id] = rotColor; });
       } else {
-        // Rapid alternating color swap
+        // Rapid alternating color swap rotating through palette
         const isOddPhase = phase % 2 === 1;
+        const colorA = palette[step % paletteLen];
+        const colorB = palette[(step + 1) % paletteLen] || [255, 255, 255];
         bulbIds.forEach((id, idx) => {
           const isEvenBulb = idx % 2 === 0;
-          assignments[id] = (isEvenBulb === isOddPhase)
-            ? palette[0]
-            : (palette.length > 1 ? palette[1] : [255, 255, 255]);
+          assignments[id] = (isEvenBulb === isOddPhase) ? colorA : colorB;
         });
       }
       break;
     }
     case 'alternating':
     default: {
-      // Alternating dual-tone: Odd and even bulbs alternate team colors and swap each step
-      const colorA = palette[0];
-      const colorB = palette.length > 1 ? palette[1] : [255, 255, 255];
+      // Alternating dual-tone: Odd and even bulbs alternate team colors and rotate through palette
+      const shift = Math.floor(step / 2) % paletteLen;
+      const colorA = palette[shift];
+      const colorB = palette[(shift + 1) % paletteLen] || [255, 255, 255];
       const isEvenStep = step % 2 === 0;
       bulbIds.forEach((id, idx) => {
         const isEvenBulb = idx % 2 === 0;
@@ -181,6 +187,7 @@ export class LightService {
     this.flashStep = 0;
     this.logs = [];
     this.stateListeners = [];
+    this.httpAgent = new http.Agent({ keepAlive: true, maxSockets: 8 });
   }
 
   onStateChange(fn) {
@@ -308,14 +315,46 @@ export class LightService {
     }
   }
 
-  // Resilient Hue Bridge fetcher: tries HTTP first (fast native port 80 for local REST v1),
+  // Resilient Hue Bridge fetcher: tries HTTP first (fast native port 80 with connection-pooling httpAgent),
   // then falls back to HTTPS with self-signed certificate acceptance (RFC 1918 LAN)
   async fetchHue(cleanIp, path, options = {}) {
     const timeout = options.timeout || 4000;
     try {
-      return await fetch(`http://${cleanIp}${path}`, {
-        ...options,
-        signal: AbortSignal.timeout(timeout)
+      return await new Promise((resolve, reject) => {
+        const req = http.request({
+          host: cleanIp,
+          port: 80,
+          path,
+          method: options.method || 'GET',
+          headers: options.headers || {},
+          agent: this.httpAgent,
+          timeout
+        }, (res) => {
+          let data = '';
+          res.on('data', chunk => { data += chunk; });
+          res.on('end', () => {
+            resolve({
+              ok: res.statusCode >= 200 && res.statusCode < 300,
+              status: res.statusCode,
+              json: async () => {
+                try {
+                  return JSON.parse(data || '{}');
+                } catch (parseErr) {
+                  return { error: 'Invalid JSON response from Hue Bridge' };
+                }
+              },
+              text: async () => data
+            });
+          });
+        });
+        req.on('error', reject);
+        req.on('timeout', () => {
+          req.destroy(new Error(`Hue Bridge connection timed out after ${timeout}ms`));
+        });
+        if (options.body) {
+          req.write(typeof options.body === 'string' ? options.body : JSON.stringify(options.body));
+        }
+        req.end();
       });
     } catch (httpErr) {
       return await new Promise((resolve, reject) => {
@@ -482,8 +521,9 @@ export class LightService {
     const startTime = Date.now();
     const results = await Promise.allSettled(
       entries.map(async ([bulbId, rgb]) => {
-        const xy = rgbToXy(rgb[0], rgb[1], rgb[2]);
-        const bri = (rgb[0] < 25 && rgb[1] < 25 && rgb[2] < 25) ? 60 : 254;
+        const isBlack = (rgb[0] < 20 && rgb[1] < 20 && rgb[2] < 20);
+        const xy = isBlack ? [0.3127, 0.3290] : rgbToXy(rgb[0], rgb[1], rgb[2]);
+        const bri = isBlack ? 1 : 254;
         const payload = {
           on: true,
           xy,
@@ -696,25 +736,7 @@ export class LightService {
       const cleanIp = (hue.bridgeIp || '').replace(/^https?:\/\//, '').replace(/\/+$/, '');
       if (cleanIp && hue.username) {
         const targetIds = this.getTargetIds();
-        const perBulb = hue.perBulbMultiColor !== false;
-        const palette = team.celebration?.colors || [team.ambientRgb];
-
         for (const tid of targetIds) {
-          if (perBulb && isGroupTarget(hue.targetType)) {
-            const state = await this.captureTargetState(tid);
-            const bulbIds = (state && Array.isArray(state.lights) && state.lights.length > 0)
-              ? state.lights
-              : (this.knownRoomBulbs[tid] || []);
-            if (bulbIds.length > 1) {
-              const assignments = {};
-              bulbIds.forEach((lid, idx) => {
-                assignments[lid] = palette[idx % palette.length];
-              });
-              await this.dispatchHueBulbs(cleanIp, hue.username, assignments, 15);
-              continue;
-            }
-          }
-          // Default: room group ambient (or single bulb if explicitly configured)
           await this.dispatchSingleHueTarget(cleanIp, hue.username, isGroupTarget(hue.targetType) ? 'group' : 'light', tid, {
             on: true,
             xy: team.ambientXy,
@@ -742,6 +764,24 @@ export class LightService {
 
     this.currentTeamId = activeId;
     const wasAlreadyCelebrating = this.currentMode === 'celebration';
+
+    // If celebration is already actively running, update event and extend duration without stomping
+    if (wasAlreadyCelebrating && this.activeHardwareStrobeInterval) {
+      this.addLog('Lighting', 'GOAL_CELEBRATION_EXTENDED', {
+        team: team.name,
+        title: team.celebration?.celebrationTitle,
+        event: scoreEvent
+      });
+      if (this.activeCelebrationTimer) {
+        clearTimeout(this.activeCelebrationTimer);
+      }
+      const durSecs = this.config.general.celebrationDurationSeconds || 20;
+      this.activeCelebrationTimer = setTimeout(() => {
+        this.endCelebration();
+      }, durSecs * 1000);
+      return { alreadyCelebrating: true, extended: true };
+    }
+
     this.currentMode = 'celebration';
     this.flashStep = 0;
 
@@ -834,16 +874,25 @@ export class LightService {
 
         const isGroup = isGroupTarget(hue.targetType);
         const allBulbAssignments = {};
+        const seenBulbs = new Set();
 
         for (const tid of targetIds) {
           const snapshot = this.previousStates ? this.previousStates[tid] : null;
-          const bulbIds = (snapshot?.lights && snapshot.lights.length > 0)
+          const rawBulbIds = (snapshot?.lights && snapshot.lights.length > 0)
             ? snapshot.lights
             : (this.knownRoomBulbs[tid] || []);
 
-          if (isGroup && bulbIds.length === 0) continue;
+          if (isGroup && rawBulbIds.length === 0) continue;
 
-          if (perBulb && isGroup && bulbIds.length > 1) {
+          // De-duplicate bulb IDs so overlapping entertainment/room groups don't send duplicate requests
+          const bulbIds = rawBulbIds.filter(id => {
+            const s = String(id);
+            if (seenBulbs.has(s)) return false;
+            seenBulbs.add(s);
+            return true;
+          });
+
+          if (perBulb && isGroup && bulbIds.length > 0) {
             // Multi-bulb strobe effect across all bulbs in this room
             const assignments = calculateStrobeColors({
               effect: strobeEffect,
@@ -854,14 +903,24 @@ export class LightService {
             });
             Object.assign(allBulbAssignments, assignments);
           } else {
-            // Room group action or single bulb: instant snap strobe between team colors
-            const isWhitePhase = hardwareStep % 2 === 1;
-            const nextRgb = isWhitePhase ? (celebrationColors[1] || [255, 255, 255]) : celebrationColors[0];
-            const xy = rgbToXy(nextRgb[0], nextRgb[1], nextRgb[2]);
+            // Room group action or single bulb: instant snap strobe rotating through team colors
+            const isWhitePhase = hardwareStep % 4 === 2;
+            const isBurst = hardwareStep % 8 === 6;
+            let nextRgb;
+            if (isWhitePhase) {
+              nextRgb = [255, 255, 255]; // Blinding white flash
+            } else if (isBurst) {
+              nextRgb = celebrationColors[0]; // Primary team blast
+            } else {
+              nextRgb = celebrationColors[hardwareStep % celebrationColors.length];
+            }
+            const isBlack = (nextRgb[0] < 20 && nextRgb[1] < 20 && nextRgb[2] < 20);
+            const xy = isBlack ? [0.3127, 0.3290] : rgbToXy(nextRgb[0], nextRgb[1], nextRgb[2]);
+            const bri = isBlack ? 1 : 254;
             await this.dispatchSingleHueTarget(cleanIp, hue.username, isGroup ? 'group' : 'light', tid, {
               on: true,
               xy,
-              bri: 254,
+              bri,
               alert: 'none',
               transitiontime: 0
             });

@@ -271,16 +271,30 @@ const altStep1 = calculateStrobeColors({ effect: 'alternating', bulbIds: testBul
 assert.deepStrictEqual(altStep1['1'], palette[1], 'Alternating step 1 bulb 1 swaps to colorB');
 assert.deepStrictEqual(altStep1['2'], palette[0], 'Alternating step 1 bulb 2 swaps to colorA');
 
+const altStep2 = calculateStrobeColors({ effect: 'alternating', bulbIds: testBulbIds, palette, step: 2 });
+assert.deepStrictEqual(altStep2['1'], palette[1], 'Alternating step 2 rotates forward to palette[1]');
+assert.deepStrictEqual(altStep2['2'], palette[2], 'Alternating step 2 rotates forward to palette[2]');
+
 // Wave Mode
 const waveStep0 = calculateStrobeColors({ effect: 'wave', bulbIds: testBulbIds, palette, step: 0 });
 const waveStep1 = calculateStrobeColors({ effect: 'wave', bulbIds: testBulbIds, palette, step: 1 });
 assert.deepStrictEqual(waveStep0['1'], palette[0], 'Wave step 0 bulb 1 is palette[0]');
 assert.deepStrictEqual(waveStep1['1'], palette[1], 'Wave step 1 bulb 1 shifts to palette[1]');
 
-// Pulse Mode
+// Pulse Mode (Emergency Pulse Strobe with color rotation & blinding white flash)
 const pulseBurst = calculateStrobeColors({ effect: 'pulse', bulbIds: testBulbIds, palette, step: 0 });
 const pulseAlt = calculateStrobeColors({ effect: 'pulse', bulbIds: testBulbIds, palette, step: 1 });
 assert.ok(pulseBurst['1'] && pulseAlt['1'], 'Pulse generates assignments for both burst and alternate phases');
+const pulseStep4 = calculateStrobeColors({ effect: 'pulse', bulbIds: testBulbIds, palette, step: 4 });
+assert.deepStrictEqual(pulseStep4['1'], palette[2], 'Pulse step 4 rotates forward to palette[2]');
+assert.deepStrictEqual(pulseStep4['2'], palette[0], 'Pulse step 4 rotates forward to palette[0]');
+
+const pulseWhiteFlash = calculateStrobeColors({ effect: 'pulse', bulbIds: testBulbIds, palette, step: 6 });
+assert.deepStrictEqual(pulseWhiteFlash['1'], [255, 255, 255], 'Pulse step 6 delivers blinding all-white explosion');
+
+// Crazy / Strobe Mode
+const strobeStep0 = calculateStrobeColors({ effect: 'strobe', bulbIds: testBulbIds, palette, step: 0 });
+assert.deepStrictEqual(strobeStep0['1'], [255, 255, 255], 'Strobe phase 0 delivers blinding white flash');
 
 // Scatter Mode
 const scatterAssignments = calculateStrobeColors({ effect: 'scatter', bulbIds: testBulbIds, palette, step: 0 });
