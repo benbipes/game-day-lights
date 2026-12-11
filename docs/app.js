@@ -999,9 +999,9 @@ const STORAGE_KEYS = {
 // Application State
 const state = {
   teams: FALLBACK_TEAMS,
-  activeTeam: 'canes',
+  activeTeam: null,
   currentRgb: [200, 16, 46],
-  mode: 'ambient',
+  mode: 'standby',
   isCelebrating: false,
   isStandalone: false,
   sound: new SoundSynthesizer(),
@@ -1027,7 +1027,8 @@ const state = {
     general: {
       activeTeam: 'canes',
       ambientBrightness: 220,
-      celebrationDurationSeconds: 20
+      celebrationDurationSeconds: 20,
+      streamDelaySeconds: 0
     }
   },
   cachedHueRooms: [],
@@ -1050,7 +1051,15 @@ function initElements() {
     headerBulbIndicator: document.getElementById('header-bulb-indicator'),
     btnMasterSystemToggle: document.getElementById('btn-master-system-toggle'),
     masterSystemLabel: document.getElementById('master-system-label'),
+    systemPowerIcon: document.getElementById('system-power-icon'),
     modalSystemMaster: document.getElementById('modal-system-master'),
+    modalMasterStatusPill: document.getElementById('modal-master-status-pill'),
+    modalMasterStatusText: document.getElementById('modal-master-status-text'),
+    appStandbyBanner: document.getElementById('app-standby-banner'),
+    btnBannerTurnOn: document.getElementById('btn-banner-turn-on'),
+    armedPrefixLabel: document.getElementById('armed-prefix-label'),
+    armedTeamTitle: document.getElementById('armed-team-title'),
+    armedStatusDot: document.getElementById('armed-status-dot'),
     btnSoundToggle: document.getElementById('btn-sound-toggle'),
     soundIcon: document.getElementById('sound-icon'),
     soundLabel: document.getElementById('sound-label'),
@@ -1062,6 +1071,15 @@ function initElements() {
     matchBroadcastBadge: document.getElementById('match-broadcast-badge'),
     matchVenueBadge: document.getElementById('match-venue-badge'),
     matchPeriodClock: document.getElementById('match-period-clock'),
+    clockSyncStatusPill: document.getElementById('clock-sync-status-pill'),
+    streamSyncBar: document.getElementById('stream-sync-bar'),
+    streamSyncBadge: document.getElementById('stream-sync-badge'),
+    streamSyncLiveRef: document.getElementById('stream-sync-live-ref'),
+    streamClockInput: document.getElementById('stream-clock-input'),
+    btnStreamClockSync: document.getElementById('btn-stream-clock-sync'),
+    streamDelayReadout: document.getElementById('stream-delay-readout'),
+    btnStreamSyncReset: document.getElementById('btn-stream-sync-reset'),
+    streamSyncFeedback: document.getElementById('stream-sync-feedback'),
     matchDateDisplay: document.getElementById('match-date-display'),
     btnRefreshScores: document.getElementById('btn-refresh-scores'),
     liveSourceIndicator: document.getElementById('live-source-indicator'),
@@ -1183,9 +1201,8 @@ function generateClientHaYaml() {
 async function fetchHaYaml() {
   if (!elements.haYamlBlock) return;
   const isHttp = window.location.protocol === 'http:' || window.location.protocol === 'https:';
-  const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
 
-  if (!isHttp || !isLocal) {
+  if (!isHttp || !isLocalEnvironment()) {
     elements.haYamlBlock.innerHTML = `<code>${escapeHtml(generateClientHaYaml())}</code>`;
     return;
   }
@@ -1220,13 +1237,7 @@ function loadSavedConfig() {
       }
     }
 
-    const savedTeam = localStorage.getItem(STORAGE_KEYS.ACTIVE_TEAM);
-    if (savedTeam && state.teams[savedTeam]) {
-      state.activeTeam = savedTeam;
-      state.currentRgb = state.teams[savedTeam].ambientRgb;
-      state.match = JSON.parse(JSON.stringify(state.teams[savedTeam].defaultMatch));
-    }
-
+    // Do not auto-arm a team on startup; wait for the user to explicitly choose one
     const savedSound = localStorage.getItem(STORAGE_KEYS.SOUND);
     if (savedSound !== null) {
       state.sound.enabled = savedSound === 'true';
@@ -1243,9 +1254,12 @@ function isLocalEnvironment() {
          h === '127.0.0.1' ||
          h === '::1' ||
          h.endsWith('.local') ||
+         h.endsWith('.lan') ||
          h.startsWith('192.168.') ||
          h.startsWith('10.') ||
-         window.location.port === '3300';
+         window.location.port === '3300' ||
+         window.location.port === '3000' ||
+         window.location.port === '5050';
 }
 
 async function safeFetchJson(url, options = {}) {
@@ -1636,6 +1650,24 @@ function updateThemeColors() {
     if (hueStatusText) {
       hueStatusText.textContent = hasBridge ? `Bridge: ${state.config.philipsHue.bridgeIp}` : 'Hue Bridge Active';
     }
+  } else {
+    root.style.setProperty('--team-primary', '#64748b');
+    root.style.setProperty('--team-secondary', '#1e293b');
+    root.style.setProperty('--team-accent', '#f59e0b');
+    root.style.setProperty('--team-accent-label', '#f59e0b');
+    root.style.setProperty('--team-glow', 'rgba(100, 116, 139, 0.4)');
+
+    const armedTitle = document.getElementById('armed-team-title');
+    if (armedTitle) armedTitle.textContent = 'Choose a Team';
+
+    const armedSelect = document.getElementById('armed-team-select');
+    if (armedSelect) armedSelect.value = '';
+
+    const soundStateText = document.getElementById('sound-state-text');
+    if (soundStateText) soundStateText.textContent = state.sound.enabled ? 'On' : 'Off';
+
+    const btnSimScoreText = document.getElementById('btn-sim-score-text');
+    if (btnSimScoreText) btnSimScoreText.textContent = 'Simulate Score';
   }
 
   if (elements.colorRgbDisplay) {
@@ -1683,23 +1715,86 @@ function updateThemeColors() {
   }
 
   const systemEnabled = state.config?.general?.systemEnabled !== false;
+  const isAppArmed = systemEnabled && Boolean(state.activeTeam);
 
   if (elements.btnMasterSystemToggle) {
-    if (systemEnabled) {
+    if (!systemEnabled) {
+      elements.btnMasterSystemToggle.classList.remove('system-active');
+      elements.btnMasterSystemToggle.classList.add('system-standby');
+      elements.btnMasterSystemToggle.title = 'App is OFF: Light flashing muted. Click to turn ON';
+      if (elements.masterSystemLabel) elements.masterSystemLabel.textContent = 'OFF';
+    } else if (isAppArmed) {
       elements.btnMasterSystemToggle.classList.remove('system-standby');
       elements.btnMasterSystemToggle.classList.add('system-active');
-      elements.btnMasterSystemToggle.title = 'Click to pause light flashing (Standby/Away mode)';
-      if (elements.masterSystemLabel) elements.masterSystemLabel.textContent = 'System Active';
+      elements.btnMasterSystemToggle.title = 'App is ON: Flashing celebrations active. Click to disarm/mute';
+      if (elements.masterSystemLabel) elements.masterSystemLabel.textContent = 'ON';
     } else {
       elements.btnMasterSystemToggle.classList.remove('system-active');
       elements.btnMasterSystemToggle.classList.add('system-standby');
-      elements.btnMasterSystemToggle.title = 'Click to enable light flashing on game day';
-      if (elements.masterSystemLabel) elements.masterSystemLabel.textContent = 'System Standby';
+      elements.btnMasterSystemToggle.title = 'App is in STANDBY: Choose a team below to arm lights';
+      if (elements.masterSystemLabel) elements.masterSystemLabel.textContent = 'STANDBY';
     }
   }
 
   if (elements.modalSystemMaster) {
     elements.modalSystemMaster.checked = systemEnabled;
+  }
+  if (elements.modalMasterStatusText) {
+    elements.modalMasterStatusText.textContent = systemEnabled ? 'App Mode: Active (ON)' : 'App Mode: Standby (OFF)';
+  }
+  if (elements.modalMasterStatusPill) {
+    elements.modalMasterStatusPill.className = systemEnabled ? 'master-status-pill status-active' : 'master-status-pill status-standby';
+  }
+
+  if (elements.appStandbyBanner) {
+    if (systemEnabled && isAppArmed) {
+      elements.appStandbyBanner.classList.add('hidden');
+    } else {
+      elements.appStandbyBanner.classList.remove('hidden');
+    }
+  }
+
+  if (elements.systemStatusIndicator) {
+    if (isAppArmed && team) {
+      elements.systemStatusIndicator.classList.remove('system-standby');
+      if (elements.armedStatusDot) {
+        elements.armedStatusDot.classList.add('pulsing');
+        elements.armedStatusDot.style.background = '';
+        elements.armedStatusDot.style.boxShadow = '';
+      }
+      if (elements.armedPrefixLabel) {
+        elements.armedPrefixLabel.textContent = 'Lights Armed:';
+      }
+      if (elements.armedTeamTitle) {
+        elements.armedTeamTitle.textContent = team.name;
+      }
+    } else if (!systemEnabled) {
+      elements.systemStatusIndicator.classList.add('system-standby');
+      if (elements.armedStatusDot) {
+        elements.armedStatusDot.classList.remove('pulsing');
+        elements.armedStatusDot.style.background = '#f59e0b';
+        elements.armedStatusDot.style.boxShadow = 'none';
+      }
+      if (elements.armedPrefixLabel) {
+        elements.armedPrefixLabel.textContent = 'Lights Muted:';
+      }
+      if (elements.armedTeamTitle) {
+        elements.armedTeamTitle.textContent = team ? `${team.short} (Muted)` : 'Muted';
+      }
+    } else {
+      elements.systemStatusIndicator.classList.add('system-standby');
+      if (elements.armedStatusDot) {
+        elements.armedStatusDot.classList.remove('pulsing');
+        elements.armedStatusDot.style.background = '#f59e0b';
+        elements.armedStatusDot.style.boxShadow = 'none';
+      }
+      if (elements.armedPrefixLabel) {
+        elements.armedPrefixLabel.textContent = 'App Ready:';
+      }
+      if (elements.armedTeamTitle) {
+        elements.armedTeamTitle.textContent = 'Choose a Team';
+      }
+    }
   }
 
   if (elements.statusLabel && elements.strobeModeText) {
@@ -1711,6 +1806,10 @@ function updateThemeColors() {
       elements.statusLabel.textContent = '⏸️ System Standby (Lights Muted)';
       elements.strobeModeText.textContent = 'STANDBY / AWAY';
       elements.strobeModeText.style.color = '#fbbf24';
+    } else if (!state.activeTeam) {
+      elements.statusLabel.textContent = 'App Ready: Choose a team below to arm lights';
+      elements.strobeModeText.textContent = 'CHOOSE A TEAM';
+      elements.strobeModeText.style.color = '#94a3b8';
     } else {
       const modeSuffix = state.isStandalone ? ' (Standalone)' : '';
       elements.statusLabel.textContent = `Lights Armed: ${team?.name || 'Canes'}${modeSuffix}`;
@@ -1919,6 +2018,262 @@ function renderScoreboard() {
   if (elements.btnSimScoreText) {
     elements.btnSimScoreText.textContent = sportInfo.text;
   }
+
+  renderStreamSyncBar(m);
+}
+
+// ==========================================================================
+// Live Stream Sync Engine (Client Controller & Standalone Support)
+// ==========================================================================
+let streamSyncFeedbackTimer = null;
+
+function parseClockToSecondsClient(clockStr) {
+  if (clockStr === null || clockStr === undefined) return null;
+  const str = String(clockStr).trim();
+  if (!str) return null;
+
+  const colonMatch = str.match(/^(\d+):(\d+(?:\.\d+)?)$/);
+  if (colonMatch) {
+    const mins = parseInt(colonMatch[1], 10);
+    const secs = parseFloat(colonMatch[2]);
+    if (!isNaN(mins) && !isNaN(secs)) {
+      return Math.round(mins * 60 + secs);
+    }
+  }
+
+  const decMatch = str.match(/^(\d+\.\d+)$/);
+  if (decMatch) {
+    const secs = parseFloat(decMatch[1]);
+    if (!isNaN(secs)) return Math.round(secs);
+  }
+
+  const intMatch = str.match(/^(\d{1,4})$/);
+  if (intMatch) {
+    const num = parseInt(intMatch[1], 10);
+    if (num >= 100) {
+      return Math.floor(num / 100) * 60 + (num % 100);
+    }
+    return num;
+  }
+
+  return null;
+}
+
+function formatSecondsToClockClient(sec, maxSeconds = 1200) {
+  if (sec === null || sec === undefined || isNaN(sec)) return '0:00';
+  const clamped = Math.max(0, Math.min(maxSeconds, Math.round(sec)));
+  const mins = Math.floor(clamped / 60);
+  const rem = clamped % 60;
+  return `${mins}:${String(rem).padStart(2, '0')}`;
+}
+
+function getStreamDelaySecondsClient(match = null) {
+  if (match && typeof match.streamDelaySeconds === 'number' && !isNaN(match.streamDelaySeconds)) {
+    return Math.max(0, Math.round(match.streamDelaySeconds));
+  }
+  const cfgVal = state.config?.general?.streamDelaySeconds;
+  if (typeof cfgVal === 'number' && !isNaN(cfgVal)) {
+    return Math.max(0, Math.round(cfgVal));
+  }
+  return 0;
+}
+
+function renderStreamSyncBar(m = state.match) {
+  const delaySec = getStreamDelaySecondsClient(m);
+  const isSynced = delaySec > 0;
+
+  if (elements.streamDelayReadout) {
+    elements.streamDelayReadout.textContent = isSynced ? `-${delaySec}s` : '0s';
+  }
+
+  if (elements.streamSyncBadge) {
+    elements.streamSyncBadge.textContent = isSynced ? `SYNCED (-${delaySec}s)` : 'LIVE (0s)';
+    elements.streamSyncBadge.classList.toggle('active', isSynced);
+  }
+
+  if (elements.streamSyncBar) {
+    elements.streamSyncBar.classList.toggle('sync-active', isSynced);
+  }
+
+  if (elements.clockSyncStatusPill) {
+    if (isSynced) {
+      elements.clockSyncStatusPill.textContent = `📺 SYNCED -${delaySec}s`;
+      elements.clockSyncStatusPill.classList.remove('hidden');
+    } else {
+      elements.clockSyncStatusPill.classList.add('hidden');
+    }
+  }
+
+  if (elements.streamSyncLiveRef) {
+    const liveClk = m?.liveClock;
+    if (isSynced && liveClk && liveClk !== m?.clock) {
+      elements.streamSyncLiveRef.textContent = `• ESPN Live: ${liveClk}`;
+    } else {
+      elements.streamSyncLiveRef.textContent = '';
+    }
+  }
+}
+
+function showStreamSyncFeedback(message, isError = false) {
+  if (!elements.streamSyncFeedback) return;
+  elements.streamSyncFeedback.textContent = message;
+  elements.streamSyncFeedback.style.color = isError ? '#f87171' : '#38bdf8';
+  elements.streamSyncFeedback.style.borderColor = isError ? 'rgba(248, 113, 113, 0.35)' : 'rgba(56, 189, 248, 0.25)';
+  elements.streamSyncFeedback.classList.remove('hidden');
+
+  if (streamSyncFeedbackTimer) clearTimeout(streamSyncFeedbackTimer);
+  streamSyncFeedbackTimer = setTimeout(() => {
+    if (elements.streamSyncFeedback) {
+      elements.streamSyncFeedback.classList.add('hidden');
+    }
+  }, 6000);
+}
+
+async function syncStreamByClock(tvClockRaw) {
+  const tvClockStr = String(tvClockRaw ?? elements.streamClockInput?.value ?? '').trim();
+  if (!tvClockStr) {
+    showStreamSyncFeedback('Enter the time remaining shown on your TV/stream (e.g. 4:31).', true);
+    return;
+  }
+
+  const tvSec = parseClockToSecondsClient(tvClockStr);
+  if (tvSec === null) {
+    showStreamSyncFeedback('Invalid clock format. Enter MM:SS (e.g. 4:31).', true);
+    return;
+  }
+
+  const isHttp = window.location.protocol === 'http:' || window.location.protocol === 'https:';
+  if (isHttp && isLocalEnvironment()) {
+    try {
+      const res = await safeFetchJson('/api/stream-sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          teamId: state.activeTeam,
+          tvClock: tvClockStr
+        })
+      });
+
+      if (res.ok && res.data && res.data.success) {
+        const appliedDelay = res.data.streamDelaySeconds ?? 0;
+        if (!state.config.general) state.config.general = {};
+        state.config.general.streamDelaySeconds = appliedDelay;
+        try { localStorage.setItem(STORAGE_KEYS.CONFIG, JSON.stringify(state.config)); } catch (e) {}
+
+        if (res.data.matches) {
+          state.matches = res.data.matches;
+        }
+        if (res.data.match) {
+          state.match = res.data.match;
+          state.matches[state.activeTeam] = res.data.match;
+        }
+        renderScoreboard();
+        fetchTickerGames(true);
+
+        const formattedTv = res.data.tvClock || formatSecondsToClockClient(tvSec);
+        const liveClk = res.data.liveClock || 'Live';
+        showStreamSyncFeedback(
+          appliedDelay > 0
+            ? `✅ Synced! Stream clock ${formattedTv} vs ESPN ${liveClk} → ${appliedDelay}s delay active (scores & Hue light celebrations synced).`
+            : `✅ Stream is in real-time sync (0s delay).`
+        );
+        return;
+      } else if (res.data?.error) {
+        showStreamSyncFeedback(res.data.error, true);
+        return;
+      }
+    } catch (err) {
+      // Fallback to client-side calculation below
+    }
+  }
+
+  // Standalone / client-side fallback
+  const m = state.match || {};
+  const liveClockStr = m.liveClock || m.clock || '0:00';
+  const liveSec = parseClockToSecondsClient(liveClockStr) ?? 0;
+  const delaySec = Math.max(0, Math.min(600, tvSec - liveSec));
+
+  if (!state.config.general) state.config.general = {};
+  state.config.general.streamDelaySeconds = delaySec;
+  try { localStorage.setItem(STORAGE_KEYS.CONFIG, JSON.stringify(state.config)); } catch (e) {}
+
+  if (state.match) {
+    state.match.liveClock = liveClockStr;
+    state.match.streamDelaySeconds = delaySec;
+    state.match.clock = formatSecondsToClockClient(liveSec + delaySec);
+  }
+  renderScoreboard();
+  showStreamSyncFeedback(
+    delaySec > 0
+      ? `✅ Synced! Stream clock ${formatSecondsToClockClient(tvSec)} vs ESPN ${liveClockStr} → ${delaySec}s delay active.`
+      : `✅ Stream is in real-time sync (0s delay).`
+  );
+}
+
+async function adjustStreamDelay(deltaSec = 0, absoluteSec = null) {
+  const currentDelay = getStreamDelaySecondsClient(state.match);
+  const targetDelay = absoluteSec !== null
+    ? Math.max(0, Math.min(600, Math.round(Number(absoluteSec) || 0)))
+    : Math.max(0, Math.min(600, currentDelay + Math.round(Number(deltaSec) || 0)));
+
+  const isHttp = window.location.protocol === 'http:' || window.location.protocol === 'https:';
+  if (isHttp && isLocalEnvironment()) {
+    try {
+      const res = await safeFetchJson('/api/stream-sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          teamId: state.activeTeam,
+          streamDelaySeconds: targetDelay
+        })
+      });
+
+      if (res.ok && res.data && res.data.success) {
+        const applied = res.data.streamDelaySeconds ?? targetDelay;
+        if (!state.config.general) state.config.general = {};
+        state.config.general.streamDelaySeconds = applied;
+        try { localStorage.setItem(STORAGE_KEYS.CONFIG, JSON.stringify(state.config)); } catch (e) {}
+
+        if (res.data.matches) {
+          state.matches = res.data.matches;
+        }
+        if (res.data.match) {
+          state.match = res.data.match;
+          state.matches[state.activeTeam] = res.data.match;
+        }
+        renderScoreboard();
+        fetchTickerGames(true);
+        showStreamSyncFeedback(
+          applied > 0
+            ? `📺 Stream delay set to -${applied}s (Clock: ${state.match?.clock || ''}).`
+            : `⚡ Reset to live real-time ESPN feed (0s delay).`
+        );
+        return;
+      }
+    } catch (err) {
+      // Fallback to standalone
+    }
+  }
+
+  if (!state.config.general) state.config.general = {};
+  state.config.general.streamDelaySeconds = targetDelay;
+  try { localStorage.setItem(STORAGE_KEYS.CONFIG, JSON.stringify(state.config)); } catch (e) {}
+
+  if (state.match) {
+    const liveClockStr = state.match.liveClock || state.match.clock;
+    const liveSec = parseClockToSecondsClient(liveClockStr);
+    state.match.liveClock = liveClockStr;
+    state.match.streamDelaySeconds = targetDelay;
+    if (liveSec !== null) {
+      state.match.clock = targetDelay > 0 ? formatSecondsToClockClient(liveSec + targetDelay) : liveClockStr;
+    }
+  }
+  renderScoreboard();
+  showStreamSyncFeedback(
+    targetDelay > 0
+      ? `📺 Stream delay set to -${targetDelay}s.`
+      : `⚡ Reset to live real-time ESPN feed (0s delay).`
+  );
 }
 
 // Dynamically update team selector cards with next three games
@@ -2151,9 +2506,40 @@ function runLocalAmbient(teamId) {
   updateThemeColors();
 }
 
+// Disarm / Standby Action
+async function disarmTeam() {
+  state.activeTeam = null;
+  state.mode = 'standby';
+  try {
+    localStorage.removeItem(STORAGE_KEYS.ACTIVE_TEAM);
+  } catch (e) {}
+
+  updateThemeColors();
+  renderScoreboard();
+  highlightActiveTeamCard(null);
+
+  const isHttp = window.location.protocol === 'http:' || window.location.protocol === 'https:';
+  if (isHttp && isLocalEnvironment()) {
+    try {
+      await fetch('/api/disarm', { method: 'POST' });
+    } catch (e) {}
+  }
+}
+
+// Beacon on tab close / window unload so server knows the web app is closed
+window.addEventListener('beforeunload', () => {
+  try {
+    navigator.sendBeacon('/api/client/leave');
+  } catch (e) {}
+});
+
 // Select Team Action
 async function selectTeam(teamId) {
+  if (!teamId || teamId === 'none' || teamId === 'disarm') {
+    return disarmTeam();
+  }
   state.activeTeam = teamId;
+  state.mode = 'ambient';
   try {
     localStorage.setItem(STORAGE_KEYS.ACTIVE_TEAM, teamId);
   } catch (e) {}
@@ -2172,9 +2558,8 @@ async function selectTeam(teamId) {
   highlightActiveTeamCard(teamId);
 
   const isHttp = window.location.protocol === 'http:' || window.location.protocol === 'https:';
-  const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
 
-  if (isHttp && isLocal) {
+  if (isHttp && isLocalEnvironment()) {
     try {
       const res = await fetch('/api/select-team', {
         method: 'POST',
@@ -2253,13 +2638,20 @@ function initSse() {
               username: localHue.username || serverHue.username || ''
             },
             general: {
-              ...data.config.general,
-              ...(state.config.general || {})
+              ...(state.config.general || {}),
+              ...(data.config.general || {})
             }
           };
+          if (typeof data.systemEnabled === 'boolean') {
+            state.config.general.systemEnabled = data.systemEnabled;
+          }
           try {
             localStorage.setItem(STORAGE_KEYS.CONFIG, JSON.stringify(state.config));
           } catch (err) {}
+        } else if (typeof data.systemEnabled === 'boolean') {
+          if (!state.config) state.config = {};
+          if (!state.config.general) state.config.general = {};
+          state.config.general.systemEnabled = data.systemEnabled;
         }
         state.logs = data.logs || [];
 
@@ -2269,6 +2661,12 @@ function initSse() {
         renderConfigForms();
         fetchHaYaml();
         highlightActiveTeamCard(state.activeTeam);
+        if (data.sceneState && typeof handleSceneState === 'function') {
+          handleSceneState(data.sceneState);
+        }
+        if (data.sonosState && typeof handleSonosState === 'function') {
+          handleSonosState(data.sonosState);
+        }
       } catch (err) {}
     });
 
@@ -2321,7 +2719,7 @@ function initSse() {
     evtSource.addEventListener('state_update', (e) => {
       try {
         const data = JSON.parse(e.data);
-        if (data.activeTeam) {
+        if ('activeTeam' in data) {
           state.activeTeam = data.activeTeam;
           renderTeamSelectDropdown();
           if (typeof renderTickerCards === 'function') renderTickerCards();
@@ -2361,6 +2759,98 @@ function initSse() {
         updateThemeColors();
         renderScoreboard();
         highlightActiveTeamCard(state.activeTeam);
+      } catch (err) {}
+    });
+
+    evtSource.addEventListener('scene_tick', (e) => {
+      try {
+        const data = JSON.parse(e.data);
+        if (typeof handleSceneTick === 'function') {
+          handleSceneTick(data);
+        }
+      } catch (err) {}
+    });
+
+    evtSource.addEventListener('mode_update', (e) => {
+      try {
+        const data = JSON.parse(e.data);
+        if (typeof switchModeTabUi === 'function') {
+          switchModeTabUi(data.mode);
+        }
+        if (data.state && typeof handleSceneState === 'function') {
+          handleSceneState(data.state);
+        } else if (typeof updateScenePowerButtons === 'function') {
+          updateScenePowerButtons({ isActive: Boolean(data.active), currentMode: data.mode });
+        }
+      } catch (err) {}
+    });
+
+    evtSource.addEventListener('scene_started', (e) => {
+      try {
+        const data = JSON.parse(e.data);
+        if (data.state && typeof handleSceneState === 'function') {
+          handleSceneState(data.state);
+        }
+      } catch (err) {}
+    });
+
+    evtSource.addEventListener('scene_stopped', (e) => {
+      try {
+        const data = JSON.parse(e.data);
+        if (data.state && typeof handleSceneState === 'function') {
+          handleSceneState(data.state);
+        } else if (typeof updateScenePowerButtons === 'function') {
+          updateScenePowerButtons({ isActive: false });
+        }
+      } catch (err) {}
+    });
+
+    evtSource.addEventListener('sonos_playback', (e) => {
+      try {
+        const data = JSON.parse(e.data);
+        if (typeof updateSonosNowPlayingCard === 'function') {
+          updateSonosNowPlayingCard(data);
+        }
+      } catch (err) {}
+    });
+
+    evtSource.addEventListener('sonos_status', (e) => {
+      try {
+        const data = JSON.parse(e.data);
+        if (typeof handleSonosState === 'function') {
+          handleSonosState(data);
+        }
+      } catch (err) {}
+    });
+
+    evtSource.addEventListener('sonos_rooms', (e) => {
+      try {
+        const data = JSON.parse(e.data);
+        if (typeof updateSonosRoomsUi === 'function') {
+          updateSonosRoomsUi(data);
+        }
+      } catch (err) {}
+    });
+
+    evtSource.addEventListener('bulb_externally_deselected', (e) => {
+      try {
+        const data = JSON.parse(e.data);
+        if (!data || !data.rawId) return;
+
+        const container = document.getElementById('halloween-lights-section');
+        if (container) {
+          const card = container.querySelector(`.light-item-card[data-raw-id="${data.rawId}"], .light-item-card[data-light-id="${data.rawId}"]`);
+          if (card) {
+            const cb = card.querySelector('.light-item-checkbox');
+            if (cb) cb.checked = false;
+            card.classList.remove('selected');
+          }
+          if (typeof window.updateHalloweenSummaryDisplay === 'function') {
+            window.updateHalloweenSummaryDisplay();
+          }
+        }
+
+        showExternalDeselectNotification(data.name || `Light ${data.rawId}`);
       } catch (err) {}
     });
 
@@ -2435,11 +2925,18 @@ function renderRoomsGrid(rooms) {
   grid.innerHTML = rooms.map(r => {
     const isSelected = selectedIds.includes(String(r.id));
     const lightCount = Array.isArray(r.lights) ? r.lights.length : 0;
+    const isOutside = r.zone === 'outside';
+    const zoneBadge = r.zoneLabel || (isOutside ? '🌲 Outside' : '🏡 Inside');
+    const subtitle = r.subtitle ? `<div style="font-size: 0.72rem; color: #94a3b8; margin: 0.15rem 0 0.2rem 0; line-height: 1.2;">${escapeHtml(r.subtitle)}</div>` : '';
     return `
       <div class="hue-room-card ${isSelected ? 'selected' : ''}" data-room-id="${r.id}">
         <input type="checkbox" class="hue-room-checkbox" value="${r.id}" ${isSelected ? 'checked' : ''}>
         <div class="hue-room-details">
-          <span class="hue-room-title">${escapeHtml(r.name)}</span>
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.4rem;">
+            <span class="hue-room-title">${escapeHtml(r.name)}</span>
+            <span class="hue-room-badge" style="font-size: 0.65rem; background: ${isOutside ? 'rgba(16, 185, 129, 0.18)' : 'rgba(56, 189, 248, 0.14)'}; border: 1px solid ${isOutside ? 'rgba(16, 185, 129, 0.35)' : 'rgba(56, 189, 248, 0.25)'}; color: ${isOutside ? '#6ee7b7' : '#bae6fd'};">${zoneBadge}</span>
+          </div>
+          ${subtitle}
           <span class="hue-room-meta">
             <span>${escapeHtml(r.type || 'Room')}</span>
             <span class="hue-room-badge">ID: ${r.id}</span>
@@ -2600,6 +3097,18 @@ function setupEventListeners() {
       localStorage.setItem(STORAGE_KEYS.CONFIG, JSON.stringify(state.config));
     } catch (e) {}
 
+    // When turning off, immediately halt any ongoing client celebrations, overlays, and audio
+    if (!targetVal) {
+      state.isCelebrating = false;
+      hideCelebrationDisplay();
+      stopCelebrationYouTubeAudio();
+      state.sound.stopAll();
+      if (localFlashInterval) {
+        clearInterval(localFlashInterval);
+        localFlashInterval = null;
+      }
+    }
+
     updateThemeColors();
 
     try {
@@ -2618,14 +3127,21 @@ function setupEventListeners() {
     }
   }
 
-  // Master System Toggle Button
+  // Master System Toggle Button in Header
   if (elements.btnMasterSystemToggle) {
     elements.btnMasterSystemToggle.addEventListener('click', () => {
       toggleMasterSystem();
     });
   }
 
-  // Modal Master System Toggle
+  // Standby Banner "Turn App ON" Button
+  if (elements.btnBannerTurnOn) {
+    elements.btnBannerTurnOn.addEventListener('click', () => {
+      toggleMasterSystem(true);
+    });
+  }
+
+  // Modal Master System Toggle Switch
   if (elements.modalSystemMaster) {
     elements.modalSystemMaster.addEventListener('change', (e) => {
       toggleMasterSystem(e.target.checked);
@@ -2688,6 +3204,41 @@ function setupEventListeners() {
   if (elements.btnRefreshScores) {
     elements.btnRefreshScores.addEventListener('click', () => {
       fetchLiveSports(true);
+    });
+  }
+
+  // Live Stream Sync Controls
+  if (elements.btnStreamClockSync) {
+    elements.btnStreamClockSync.addEventListener('click', () => {
+      syncStreamByClock();
+    });
+  }
+
+  if (elements.streamClockInput) {
+    elements.streamClockInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        syncStreamByClock();
+      }
+    });
+  }
+
+  const nudgeBtns = document.querySelectorAll('.btn-sync-nudge');
+  if (nudgeBtns) {
+    nudgeBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        const delta = parseInt(btn.getAttribute('data-delay-delta') || '0', 10);
+        if (!isNaN(delta) && delta !== 0) {
+          adjustStreamDelay(delta, null);
+        }
+      });
+    });
+  }
+
+  if (elements.btnStreamSyncReset) {
+    elements.btnStreamSyncReset.addEventListener('click', () => {
+      if (elements.streamClockInput) elements.streamClockInput.value = '';
+      adjustStreamDelay(0, 0);
     });
   }
 
@@ -4506,6 +5057,17 @@ async function fetchEspnDirectForTeam(teamId) {
       }
     }
 
+    const delaySec = getStreamDelaySecondsClient();
+    const rawClock = clock;
+    let displayClock = clock;
+    if (isLive && delaySec > 0) {
+      const liveSec = parseClockToSecondsClient(clock);
+      if (liveSec !== null) {
+        const maxPeriodSec = (team.sport || '').toLowerCase().includes('hockey') ? 1200 : 900;
+        displayClock = formatSecondsToClockClient(liveSec + delaySec, maxPeriodSec);
+      }
+    }
+
     const matchObj = {
       teamId,
       teamName: team.name,
@@ -4516,7 +5078,9 @@ async function fetchEspnDirectForTeam(teamId) {
       gameState: compState,
       statusDetail: detail,
       period,
-      clock,
+      clock: displayClock,
+      liveClock: rawClock,
+      streamDelaySeconds: delaySec,
       gameDate: event.date || null,
       opponent: oppComp?.team?.displayName || team.defaultMatch.opponent,
       opponentShort: oppComp?.team?.abbreviation || oppComp?.team?.shortDisplayName || team.defaultMatch.opponentShort,
@@ -4625,6 +5189,7 @@ function initApp() {
   initSse();
   fetchLiveSports(false);
   fetchTickerGames(false);
+  initMultiModeStudio();
 
   // Auto-load Hue rooms if bridge is configured
   setTimeout(() => {
@@ -4667,4 +5232,1317 @@ if (document.readyState === 'loading') {
 } else {
   initApp();
 }
+
+
+
+// ==========================================================================
+// Smart Lighting Multi-Mode Studio Client Engine
+// Drives Halloween, Christmas, Candlelight, Party & Strobes, and Sonos Sync
+// ==========================================================================
+
+let activeLightingMode = 'gameday';
+let holidayStationsCatalog = {};
+let sonosRoomsList = [
+  { name: 'Living Room Sonos', ip: '192.168.86.193', model: 'Sonos Beam', isCoordinator: true, volume: 25, muted: false, selected: true },
+  { name: 'Patio', ip: '192.168.86.85', model: 'Sonos Beam', isCoordinator: true, volume: 25, muted: false, selected: true },
+  { name: 'Move Speaker', ip: '192.168.86.59', model: 'Sonos Move', isCoordinator: true, volume: 25, muted: false, selected: true },
+  { name: 'Workout Room', ip: '192.168.86.95', model: 'Sonos Play:3', isCoordinator: true, volume: 25, muted: false, selected: true }
+];
+let sonosSelectedRooms = new Set(['Living Room Sonos', 'Patio', 'Move Speaker', 'Workout Room']);
+let sonosRoomVolumes = {
+  'Living Room Sonos': 25,
+  'Patio': 25,
+  'Move Speaker': 25,
+  'Workout Room': 25
+};
+let sonosAllMuted = false;
+
+// Switch UI tab and active view panel
+function switchModeTabUi(mode) {
+  if (!mode) return;
+  activeLightingMode = mode;
+
+  // 1. Update Mode Tab Buttons
+  const tabBtns = document.querySelectorAll('.mode-tab-btn');
+  tabBtns.forEach(btn => {
+    if (btn.dataset.mode === mode) {
+      btn.classList.add('active');
+    } else {
+      btn.classList.remove('active');
+    }
+  });
+
+  // 2. Update Mode Panels
+  const allPanels = document.querySelectorAll('.mode-panel');
+  allPanels.forEach(p => p.classList.add('hidden'));
+
+  const targetPanel = document.getElementById(`panel-${mode}`);
+  if (targetPanel) {
+    targetPanel.classList.remove('hidden');
+  }
+
+  // Update page title
+  const titles = {
+    gameday: 'Game Day Lights 🏒',
+    halloween: 'Halloween Smart Lights 🎃',
+    christmas: 'Christmas Smart Lights 🎄',
+    candlelight: 'Candlelight Simulation 🕯️',
+    party: 'Party Colors & Strobes 🎉',
+    music_sync: 'Sonos Music Sync 🎵'
+  };
+  if (titles[mode]) {
+    document.title = `${titles[mode]} — Holiday & Game Day Lights`;
+  }
+}
+
+const SCENE_POWER_BUTTONS = [
+  { id: 'btn-halloween-power', mode: 'halloween', activeText: '⏻ Scene Active', stoppedText: '⏻ Start Scene' },
+  { id: 'btn-xmas-power', mode: 'christmas', activeText: '⏻ Scene Active', stoppedText: '⏻ Start Scene' },
+  { id: 'btn-candle-power', mode: 'candlelight', activeText: '🔥 Flame Active', stoppedText: '🔥 Start Flame' },
+  { id: 'btn-party-power', mode: 'party', activeText: '⏻ Party Active', stoppedText: '⏻ Start Party' },
+  { id: 'btn-music-power', mode: 'music_sync', activeText: '⏻ Sync Active', stoppedText: '⏻ Start Sync' }
+];
+
+function updateScenePowerButtons(sceneState) {
+  const isActive = Boolean(sceneState && sceneState.isActive);
+  const currentMode = sceneState ? sceneState.currentMode : null;
+
+  SCENE_POWER_BUTTONS.forEach(({ id, mode, activeText, stoppedText }) => {
+    const btn = document.getElementById(id);
+    if (!btn) return;
+    const isThisActive = isActive && (currentMode === mode);
+    btn.classList.toggle('active', isThisActive);
+    btn.innerHTML = `<span>${isThisActive ? activeText : stoppedText}</span>`;
+  });
+}
+window.updateScenePowerButtons = updateScenePowerButtons;
+
+// Handle Scene Engine state from server
+function handleSceneState(sceneState) {
+  if (!sceneState) return;
+  if (sceneState.currentMode) {
+    switchModeTabUi(sceneState.currentMode);
+  }
+  updateScenePowerButtons(sceneState);
+
+  // Restore Halloween UI
+  if (sceneState.config?.halloween) {
+    const hCfg = sceneState.config.halloween;
+    document.querySelectorAll('[data-halloween-effect]').forEach(c => {
+      c.classList.toggle('active', c.dataset.halloweenEffect === hCfg.effect);
+    });
+    const spdSlider = document.getElementById('halloween-speed-slider');
+    const spdVal = document.getElementById('halloween-speed-val');
+    if (spdSlider && hCfg.cycleDuration) {
+      spdSlider.value = hCfg.cycleDuration;
+      if (spdVal) spdVal.textContent = `${hCfg.cycleDuration}s`;
+    }
+    const freqSlider = document.getElementById('halloween-freq-slider');
+    const freqVal = document.getElementById('halloween-freq-val');
+    if (freqSlider && hCfg.lightningFrequency) {
+      freqSlider.value = hCfg.lightningFrequency;
+      if (freqVal) freqVal.textContent = `Every ~${hCfg.lightningFrequency}s`;
+    }
+  }
+
+  // Restore Christmas UI
+  if (sceneState.config?.christmas) {
+    const xCfg = sceneState.config.christmas;
+    document.querySelectorAll('[data-xmas-effect]').forEach(c => {
+      c.classList.toggle('active', c.dataset.xmasEffect === xCfg.effect);
+    });
+    const spdSlider = document.getElementById('xmas-speed-slider');
+    const spdVal = document.getElementById('xmas-speed-val');
+    if (spdSlider && xCfg.cycleDuration) {
+      spdSlider.value = xCfg.cycleDuration;
+      if (spdVal) spdVal.textContent = `${xCfg.cycleDuration}s`;
+    }
+  }
+
+  // Restore Candlelight UI
+  if (sceneState.config?.candlelight) {
+    const cCfg = sceneState.config.candlelight;
+    document.querySelectorAll('.candle-preset-btn').forEach(b => {
+      b.classList.toggle('active', b.dataset.warmth === cCfg.warmth);
+    });
+    const briSlider = document.getElementById('candle-bri-slider');
+    const briVal = document.getElementById('candle-bri-val');
+    if (briSlider && cCfg.brightness) {
+      briSlider.value = cCfg.brightness;
+      if (briVal) briVal.textContent = `${Math.round((cCfg.brightness / 254) * 100)}%`;
+    }
+  }
+
+  // Restore Party UI
+  if (sceneState.config?.party) {
+    const pCfg = sceneState.config.party;
+    document.querySelectorAll('[data-party-effect]').forEach(c => {
+      c.classList.toggle('active', c.dataset.partyEffect === pCfg.effect);
+    });
+  }
+
+  // Restore Music Sync UI
+  if (sceneState.config?.music_sync) {
+    const mCfg = sceneState.config.music_sync;
+    document.querySelectorAll('.palette-btn').forEach(b => {
+      b.classList.toggle('active', b.dataset.palette === mCfg.palette);
+    });
+  }
+}
+
+// Handle real-time animation & music beat tick from Scene Engine (80ms)
+function handleSceneTick(tickData) {
+  if (!tickData || !tickData.frame) return;
+
+  // Update audio beat pulse & EQ visualizer
+  if (tickData.musicData && tickData.musicData.active) {
+    const m = tickData.musicData;
+    const beatRing = document.getElementById('audio-beat-ring');
+    if (beatRing) {
+      beatRing.classList.toggle('punch', !!m.isOnBeat);
+    }
+
+    const bpmLabel = document.getElementById('sonos-bpm-label');
+    if (bpmLabel && m.bpm) {
+      bpmLabel.textContent = `⚡ ${m.bpm} BPM`;
+    }
+
+    const phaseLabel = document.getElementById('sonos-downbeat-label');
+    if (phaseLabel) {
+      phaseLabel.textContent = m.isOnBeat ? '● DOWNBEAT PUNCH' : '○ Off-Beat Dip';
+    }
+
+    // Dynamic EQ bars bounce
+    const eqBars = document.querySelectorAll('.eq-bar');
+    if (eqBars.length > 0) {
+      const energy = m.energy || 0.7;
+      eqBars.forEach((bar, idx) => {
+        const offset = Math.sin((Date.now() / 120) + idx * 0.8) * 0.35 + 0.55;
+        const heightPct = Math.max(15, Math.min(100, Math.round(energy * offset * 100)));
+        bar.style.height = `${heightPct}%`;
+      });
+    }
+  }
+}
+
+// Handle Sonos state snapshot from server
+function handleSonosState(sonosState) {
+  if (!sonosState) return;
+  if (sonosState.config) {
+    if (Array.isArray(sonosState.config.selectedRooms)) {
+      sonosSelectedRooms = new Set(sonosState.config.selectedRooms);
+    }
+    if (sonosState.config.roomVolumes && typeof sonosState.config.roomVolumes === 'object') {
+      sonosRoomVolumes = { ...sonosRoomVolumes, ...sonosState.config.roomVolumes };
+    }
+  }
+  if (sonosState.rooms) {
+    updateSonosRoomsUi(sonosState.rooms);
+  }
+  if (sonosState.nowPlaying) {
+    updateSonosNowPlayingCard(sonosState.nowPlaying);
+  }
+  if (sonosState.isPlaying !== undefined) {
+    updateSonosPlayerPlayback(sonosState.isPlaying, sonosState.currentStation, sonosState.isPaused);
+  }
+}
+
+// Update Now Playing card with live audio metadata from Ben's Sonos speakers
+function updateSonosNowPlayingCard(np) {
+  if (!np) return;
+
+  const titleEl = document.getElementById('sonos-track-title');
+  const artistEl = document.getElementById('sonos-track-artist');
+  const albumEl = document.getElementById('sonos-track-album');
+  const stateBadge = document.getElementById('sonos-playback-state-badge');
+  const speakerDot = document.getElementById('sonos-speaker-dot');
+  const roomLabel = document.getElementById('sonos-active-room-label');
+
+  if (titleEl) titleEl.textContent = np.title || 'No Active Track';
+  if (artistEl) artistEl.textContent = np.artist || (np.isHtaStream ? 'Living Room Beam + Surrounds' : 'Sonos Idle');
+  if (albumEl) albumEl.textContent = np.album || (np.isHtaStream ? 'TV HDMI eARC Audio' : 'Sonos Network');
+
+  const isPlaying = (np.state === 'PLAYING');
+  if (stateBadge) {
+    stateBadge.textContent = np.state || 'STOPPED';
+    stateBadge.className = isPlaying ? 'now-playing-badge' : 'now-playing-badge status-stopped';
+  }
+
+  if (speakerDot) {
+    speakerDot.className = isPlaying ? 'speaker-dot live' : 'speaker-dot';
+  }
+
+  if (roomLabel && np.room) {
+    const selCount = sonosSelectedRooms.size;
+    roomLabel.textContent = selCount > 1 ? `${np.room} + ${selCount - 1} more` : np.room;
+  }
+
+  // Album Art
+  const imgEl = document.getElementById('sonos-album-art');
+  const fallbackEl = document.getElementById('sonos-album-art-fallback');
+  if (imgEl && fallbackEl) {
+    if (np.albumArtUri && !np.isHtaStream) {
+      imgEl.src = np.albumArtUri;
+      imgEl.classList.remove('hidden');
+      fallbackEl.classList.add('hidden');
+    } else {
+      imgEl.classList.add('hidden');
+      fallbackEl.classList.remove('hidden');
+      fallbackEl.textContent = np.isHtaStream ? '📺' : '🎵';
+    }
+  }
+}
+
+// Render Per-Room Sonos Checkboxes, Mute Toggles & Individual Volume Sliders
+function updateSonosRoomsUi(rooms) {
+  if (Array.isArray(rooms) && rooms.length > 0) {
+    sonosRoomsList = rooms;
+    rooms.forEach(r => {
+      if (r.configuredVolume !== undefined) {
+        sonosRoomVolumes[r.name] = r.configuredVolume;
+      } else if (r.volume !== undefined && sonosRoomVolumes[r.name] === undefined) {
+        sonosRoomVolumes[r.name] = r.volume;
+      }
+      if (r.selected === true) sonosSelectedRooms.add(r.name);
+      else if (r.selected === false) sonosSelectedRooms.delete(r.name);
+    });
+  }
+
+  const grids = document.querySelectorAll('.sonos-rooms-volume-grid');
+  grids.forEach(grid => {
+    grid.innerHTML = '';
+    sonosRoomsList.forEach(r => {
+      const isSelected = sonosSelectedRooms.has(r.name);
+      const vol = sonosRoomVolumes[r.name] ?? r.volume ?? 25;
+      const isMuted = !!r.muted;
+
+      const card = document.createElement('div');
+      card.className = `sonos-room-vol-card${isSelected ? ' selected' : ''}${isMuted ? ' muted' : ''}`;
+      card.innerHTML = `
+        <div class="room-vol-top">
+          <label class="room-check-label">
+            <input type="checkbox" class="sonos-room-checkbox" data-room="${escapeHtml(r.name)}" ${isSelected ? 'checked' : ''}>
+            <span class="room-name-text">${escapeHtml(r.name)}</span>
+          </label>
+          <div class="room-vol-badges">
+            <button type="button" class="btn-room-mute" data-room="${escapeHtml(r.name)}" data-muted="${isMuted ? '1' : '0'}" title="${isMuted ? 'Unmute' : 'Mute'} ${escapeHtml(r.name)}">
+              ${isMuted ? '🔇' : '🔈'}
+            </button>
+            <span class="room-vol-pct" data-room-pct="${escapeHtml(r.name)}">${vol}%</span>
+          </div>
+        </div>
+        <div class="room-vol-slider-row">
+          <input type="range" class="hue-range-slider sonos-room-vol-slider" data-room="${escapeHtml(r.name)}" min="0" max="100" value="${vol}">
+        </div>
+      `;
+
+      // Room checkbox listener
+      const checkbox = card.querySelector('.sonos-room-checkbox');
+      if (checkbox) {
+        checkbox.addEventListener('change', async () => {
+          if (checkbox.checked) {
+            sonosSelectedRooms.add(r.name);
+          } else {
+            sonosSelectedRooms.delete(r.name);
+          }
+          // Sync all grids immediately
+          document.querySelectorAll(`.sonos-room-checkbox[data-room="${r.name}"]`).forEach(cb => {
+            cb.checked = checkbox.checked;
+            const parentCard = cb.closest('.sonos-room-vol-card');
+            if (parentCard) parentCard.classList.toggle('selected', checkbox.checked);
+          });
+          try {
+            await fetch('/api/sonos/select-rooms', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ rooms: Array.from(sonosSelectedRooms) })
+            });
+          } catch (err) {}
+        });
+      }
+
+      // Room mute button listener
+      const muteBtn = card.querySelector('.btn-room-mute');
+      if (muteBtn) {
+        muteBtn.addEventListener('click', async () => {
+          const nextMuted = muteBtn.getAttribute('data-muted') !== '1';
+          r.muted = nextMuted;
+          updateSonosRoomsUi(sonosRoomsList);
+          try {
+            await fetch('/api/sonos/room-mute', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ room: r.name, muted: nextMuted })
+            });
+          } catch (err) {}
+        });
+      }
+
+      // Room volume slider listener
+      const slider = card.querySelector('.sonos-room-vol-slider');
+      if (slider) {
+        slider.addEventListener('input', () => {
+          const newVol = Number(slider.value);
+          sonosRoomVolumes[r.name] = newVol;
+          document.querySelectorAll(`[data-room-pct="${r.name}"]`).forEach(el => {
+            el.textContent = `${newVol}%`;
+          });
+          document.querySelectorAll(`.sonos-room-vol-slider[data-room="${r.name}"]`).forEach(sl => {
+            if (sl !== slider) sl.value = newVol;
+          });
+        });
+        slider.addEventListener('change', async () => {
+          const newVol = Number(slider.value);
+          sonosRoomVolumes[r.name] = newVol;
+          r.volume = newVol;
+          try {
+            await fetch('/api/sonos/room-volume', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ room: r.name, volume: newVol })
+            });
+          } catch (err) {}
+        });
+      }
+
+      grid.appendChild(card);
+    });
+  });
+
+  // Settings modal speakers list
+  const listContainer = document.getElementById('sonos-speakers-list');
+  if (listContainer) {
+    listContainer.innerHTML = '';
+    sonosRoomsList.forEach(r => {
+      const vol = sonosRoomVolumes[r.name] ?? r.volume ?? 25;
+      const row = document.createElement('div');
+      row.className = 'sonos-speaker-row';
+      row.innerHTML = `
+        <div style="display: flex; align-items: center; gap: 0.6rem;">
+          <span style="font-size: 1.1rem;">${r.muted ? '🔇' : (r.isCoordinator ? '🔊' : '🔈')}</span>
+          <div>
+            <strong style="font-size: 0.86rem; color: #ffffff;">${escapeHtml(r.name)}</strong>
+            <span style="display: block; font-size: 0.74rem; color: #94a3b8;">${escapeHtml(r.ip || '')}:1400 ${r.isCoordinator ? '· Coordinator' : ''}</span>
+          </div>
+        </div>
+        <div style="display: flex; align-items: center; gap: 0.6rem;">
+          <input type="range" min="0" max="100" value="${vol}" class="hue-range-slider" style="width: 100px;" data-settings-room-vol="${escapeHtml(r.name)}">
+          <span style="font-size: 0.78rem; color: #38bdf8; font-weight: 600; min-width: 34px;" data-room-pct="${escapeHtml(r.name)}">${vol}%</span>
+        </div>
+      `;
+      const sl = row.querySelector(`[data-settings-room-vol="${r.name}"]`);
+      if (sl) {
+        sl.addEventListener('input', () => {
+          const newVol = Number(sl.value);
+          sonosRoomVolumes[r.name] = newVol;
+          document.querySelectorAll(`[data-room-pct="${r.name}"]`).forEach(el => {
+            el.textContent = `${newVol}%`;
+          });
+        });
+        sl.addEventListener('change', async () => {
+          const newVol = Number(sl.value);
+          try {
+            await fetch('/api/sonos/room-volume', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ room: r.name, volume: newVol })
+            });
+          } catch (err) {}
+        });
+      }
+      listContainer.appendChild(row);
+    });
+  }
+
+  // Update coordinator in settings
+  const coord = sonosRoomsList.find(r => r.isCoordinator) || sonosRoomsList[0];
+  if (coord) {
+    const coordEl = document.getElementById('sonos-status-coordinator');
+    const ipEl = document.getElementById('sonos-status-ip');
+    if (coordEl) coordEl.textContent = coord.name;
+    if (ipEl) ipEl.textContent = `${coord.ip}:1400`;
+  }
+}
+
+function updateSonosPlayerPlayback(isPlaying, currentStation, isPaused = false) {
+  const players = [
+    { title: 'halloween-player-title', sub: 'halloween-player-sub', icon: 'halloween-player-icon' },
+    { title: 'xmas-player-title', sub: 'xmas-player-sub', icon: 'xmas-player-icon' }
+  ];
+
+  const targetRoomsDesc = Array.from(sonosSelectedRooms).join(', ') || 'Selected Rooms';
+
+  players.forEach(p => {
+    const titleEl = document.getElementById(p.title);
+    const subEl = document.getElementById(p.sub);
+    const iconEl = document.getElementById(p.icon);
+
+    if (isPlaying && currentStation) {
+      const trackInfo = currentStation.currentTrack ? ` · "${currentStation.currentTrack}"` : '';
+      if (titleEl) titleEl.textContent = `${currentStation.name}${trackInfo}`;
+      if (subEl) subEl.textContent = `Streaming live to: ${targetRoomsDesc}`;
+      if (iconEl) iconEl.textContent = '🔊';
+    } else if (isPaused && currentStation) {
+      if (titleEl) titleEl.textContent = `${currentStation.name} (Paused)`;
+      if (subEl) subEl.textContent = `Paused on ${targetRoomsDesc} — Click Play to resume`;
+      if (iconEl) iconEl.textContent = '⏸️';
+    } else {
+      if (titleEl) titleEl.textContent = 'No Audio Playing';
+      if (subEl) subEl.textContent = 'Click a station above or press Play to stream to selected Sonos rooms';
+      if (iconEl) iconEl.textContent = '🔈';
+    }
+  });
+
+  // Highlight active station card if any
+  if (currentStation && currentStation.id) {
+    document.querySelectorAll('.station-card').forEach(card => {
+      card.classList.toggle('active', card.dataset.station === currentStation.id);
+    });
+  }
+}
+
+// Initialize Multi-Mode Studio interactions and event listeners
+function initMultiModeStudio() {
+  // Render initial per-room volume grids immediately
+  updateSonosRoomsUi(sonosRoomsList);
+
+  // Check URL hash or port for initial active tab
+  const hash = window.location.hash.replace('#', '').toLowerCase();
+  const port = window.location.port;
+  if (hash && ['gameday', 'halloween', 'christmas', 'candlelight', 'party', 'music_sync'].includes(hash)) {
+    switchModeTabUi(hash);
+  } else if (port === '5050') {
+    switchModeTabUi('halloween');
+  }
+
+  // 1. Mode Tab Navigation
+  const modeTabs = document.querySelectorAll('.mode-tab-btn');
+  modeTabs.forEach(tab => {
+    tab.addEventListener('click', async () => {
+      const mode = tab.dataset.mode;
+      if (!mode) return;
+
+      switchModeTabUi(mode);
+
+      try {
+        await fetch('/api/mode/select', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode })
+        });
+      } catch (err) {
+        console.warn('[Studio] Error selecting mode:', err);
+      }
+    });
+  });
+
+  // Scene Power Toggle Buttons (#btn-halloween-power, #btn-xmas-power, #btn-candle-power, #btn-party-power, #btn-music-power)
+  SCENE_POWER_BUTTONS.forEach(({ id, mode, activeText, stoppedText }) => {
+    const btn = document.getElementById(id);
+    if (!btn) return;
+    btn.addEventListener('click', async () => {
+      const isCurrentlyActive = btn.classList.contains('active');
+      if (isCurrentlyActive) {
+        btn.classList.remove('active');
+        btn.innerHTML = `<span>${stoppedText}</span>`;
+        try {
+          await fetch('/api/scenes/stop', { method: 'POST' });
+          await fetch('/api/sonos/stop', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ restore: true })
+          });
+        } catch (err) {}
+      } else {
+        btn.classList.add('active');
+        btn.innerHTML = `<span>${activeText}</span>`;
+        try {
+          await fetch('/api/scenes/start', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mode, forceStart: true })
+          });
+        } catch (err) {}
+      }
+    });
+  });
+
+  // 2. Halloween Effects
+  const halloweenCards = document.querySelectorAll('[data-halloween-effect]');
+  halloweenCards.forEach(card => {
+    card.addEventListener('click', async () => {
+      const effect = card.dataset.halloweenEffect;
+      halloweenCards.forEach(c => c.classList.remove('active'));
+      card.classList.add('active');
+
+      try {
+        await fetch('/api/scenes/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode: 'halloween', config: { effect } })
+        });
+      } catch (err) {}
+    });
+  });
+
+  // Halloween Lightning Strike Trigger
+  const btnStrike = document.getElementById('btn-halloween-strike');
+  if (btnStrike) {
+    btnStrike.addEventListener('click', async () => {
+      try {
+        await fetch('/api/scenes/trigger', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ type: 'lightning' })
+        });
+      } catch (err) {}
+    });
+  }
+
+  // Halloween Speed Slider
+  const hSpeed = document.getElementById('halloween-speed-slider');
+  const hSpeedVal = document.getElementById('halloween-speed-val');
+  if (hSpeed) {
+    hSpeed.addEventListener('input', () => {
+      if (hSpeedVal) hSpeedVal.textContent = `${hSpeed.value}s`;
+    });
+    hSpeed.addEventListener('change', async () => {
+      try {
+        await fetch('/api/scenes/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode: 'halloween', config: { cycleDuration: Number(hSpeed.value) } })
+        });
+      } catch (err) {}
+    });
+  }
+
+  // Halloween Lightning Frequency Slider
+  const hFreq = document.getElementById('halloween-freq-slider');
+  const hFreqVal = document.getElementById('halloween-freq-val');
+  if (hFreq) {
+    hFreq.addEventListener('input', () => {
+      if (hFreqVal) hFreqVal.textContent = `Every ~${hFreq.value}s`;
+    });
+    hFreq.addEventListener('change', async () => {
+      try {
+        await fetch('/api/scenes/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode: 'halloween', config: { lightningFrequency: Number(hFreq.value) } })
+        });
+      } catch (err) {}
+    });
+  }
+
+  // 2b. Initialize Halloween Smart Lights & Zones Control (Inside & Outside)
+  initHalloweenLightsControl();
+
+  // 3. Christmas Effects
+  const xmasCards = document.querySelectorAll('[data-xmas-effect]');
+  xmasCards.forEach(card => {
+    card.addEventListener('click', async () => {
+      const effect = card.dataset.xmasEffect;
+      xmasCards.forEach(c => c.classList.remove('active'));
+      card.classList.add('active');
+
+      try {
+        await fetch('/api/scenes/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode: 'christmas', config: { effect } })
+        });
+      } catch (err) {}
+    });
+  });
+
+  // Christmas Sparkle Burst Trigger
+  const btnSparkle = document.getElementById('btn-xmas-sparkle');
+  if (btnSparkle) {
+    btnSparkle.addEventListener('click', async () => {
+      try {
+        await fetch('/api/scenes/trigger', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ type: 'lightning' })
+        });
+      } catch (err) {}
+    });
+  }
+
+  // Christmas Speed Slider
+  const xSpeed = document.getElementById('xmas-speed-slider');
+  const xSpeedVal = document.getElementById('xmas-speed-val');
+  if (xSpeed) {
+    xSpeed.addEventListener('input', () => {
+      if (xSpeedVal) xSpeedVal.textContent = `${xSpeed.value}s`;
+    });
+    xSpeed.addEventListener('change', async () => {
+      try {
+        await fetch('/api/scenes/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode: 'christmas', config: { cycleDuration: Number(xSpeed.value) } })
+        });
+      } catch (err) {}
+    });
+  }
+
+  // Christmas Twinkle Density Slider
+  const xTwinkle = document.getElementById('xmas-twinkle-slider');
+  const xTwinkleVal = document.getElementById('xmas-twinkle-val');
+  if (xTwinkle) {
+    xTwinkle.addEventListener('input', () => {
+      const v = Number(xTwinkle.value);
+      const desc = v < 25 ? 'Subtle' : (v < 55 ? 'Medium' : 'Glittering');
+      if (xTwinkleVal) xTwinkleVal.textContent = `${desc} (${v}%)`;
+    });
+    xTwinkle.addEventListener('change', async () => {
+      try {
+        await fetch('/api/scenes/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode: 'christmas', config: { twinkleDensity: Number(xTwinkle.value) / 100 } })
+        });
+      } catch (err) {}
+    });
+  }
+
+  // 4. Candlelight Controls
+  const candleWarmthBtns = document.querySelectorAll('.candle-preset-btn');
+  candleWarmthBtns.forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const warmth = btn.dataset.warmth;
+      candleWarmthBtns.forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+
+      try {
+        await fetch('/api/scenes/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode: 'candlelight', config: { warmth } })
+        });
+      } catch (err) {}
+    });
+  });
+
+  // Candlelight Brightness Slider
+  const candleBri = document.getElementById('candle-bri-slider');
+  const candleBriVal = document.getElementById('candle-bri-val');
+  if (candleBri) {
+    candleBri.addEventListener('input', () => {
+      if (candleBriVal) candleBriVal.textContent = `${Math.round((candleBri.value / 254) * 100)}%`;
+    });
+    candleBri.addEventListener('change', async () => {
+      try {
+        await fetch('/api/scenes/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode: 'candlelight', config: { brightness: Number(candleBri.value) } })
+        });
+      } catch (err) {}
+    });
+  }
+
+  // Candlelight Flicker Intensity
+  const candleFlickerBtns = document.querySelectorAll('#candle-flicker-seg .seg-btn');
+  candleFlickerBtns.forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const flickerIntensity = btn.dataset.flicker;
+      candleFlickerBtns.forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+
+      try {
+        await fetch('/api/scenes/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode: 'candlelight', config: { flickerIntensity } })
+        });
+      } catch (err) {}
+    });
+  });
+
+  // Candlelight Draft Flutter
+  const candleDraftBtns = document.querySelectorAll('#candle-draft-seg .seg-btn');
+  candleDraftBtns.forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const draftFrequency = btn.dataset.draft;
+      candleDraftBtns.forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+
+      try {
+        await fetch('/api/scenes/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode: 'candlelight', config: { draftFrequency } })
+        });
+      } catch (err) {}
+    });
+  });
+
+  // Candle Blowout Trigger
+  const btnBlowout = document.getElementById('btn-candle-blowout');
+  if (btnBlowout) {
+    btnBlowout.addEventListener('click', async () => {
+      try {
+        await fetch('/api/scenes/trigger', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ type: 'blowout' })
+        });
+      } catch (err) {}
+    });
+  }
+
+  // 5. Party Controls
+  const partyCards = document.querySelectorAll('[data-party-effect]');
+  partyCards.forEach(card => {
+    card.addEventListener('click', async () => {
+      const effect = card.dataset.partyEffect;
+      partyCards.forEach(c => c.classList.remove('active'));
+      card.classList.add('active');
+
+      try {
+        await fetch('/api/scenes/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode: 'party', config: { effect } })
+        });
+      } catch (err) {}
+    });
+  });
+
+  // Bass Drop Trigger
+  const btnBassDrop = document.getElementById('btn-party-bassdrop');
+  if (btnBassDrop) {
+    btnBassDrop.addEventListener('click', async () => {
+      try {
+        await fetch('/api/scenes/trigger', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ type: 'bass_drop' })
+        });
+      } catch (err) {}
+    });
+  }
+
+  // Party Speed Slider
+  const pSpeed = document.getElementById('party-speed-slider');
+  const pSpeedVal = document.getElementById('party-speed-val');
+  if (pSpeed) {
+    pSpeed.addEventListener('input', () => {
+      if (pSpeedVal) pSpeedVal.textContent = `${pSpeed.value}x`;
+    });
+    pSpeed.addEventListener('change', async () => {
+      try {
+        await fetch('/api/scenes/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode: 'party', config: { speed: Number(pSpeed.value) } })
+        });
+      } catch (err) {}
+    });
+  }
+
+  // Party Strobe Rate Slider
+  const pStrobe = document.getElementById('party-strobe-slider');
+  const pStrobeVal = document.getElementById('party-strobe-val');
+  if (pStrobe) {
+    pStrobe.addEventListener('input', () => {
+      const ms = Number(pStrobe.value);
+      const desc = ms < 140 ? 'Ultra Fast' : (ms < 220 ? 'Fast' : 'Smooth');
+      if (pStrobeVal) pStrobeVal.textContent = `${desc} (${ms}ms)`;
+    });
+    pStrobe.addEventListener('change', async () => {
+      try {
+        await fetch('/api/scenes/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode: 'party', config: { strobeRate: Number(pStrobe.value) } })
+        });
+      } catch (err) {}
+    });
+  }
+
+  // 6. Music Sync Color Palette & Options
+  const paletteBtns = document.querySelectorAll('.palette-btn');
+  paletteBtns.forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const palette = btn.dataset.palette;
+      paletteBtns.forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+
+      try {
+        await fetch('/api/scenes/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode: 'music_sync', config: { palette } })
+        });
+      } catch (err) {}
+    });
+  });
+
+  // Music Tempo Slider
+  const mTempo = document.getElementById('music-tempo-slider');
+  const mTempoVal = document.getElementById('music-tempo-val');
+  if (mTempo) {
+    mTempo.addEventListener('input', () => {
+      const v = Number(mTempo.value);
+      const label = v === 0.5 ? '0.5x (Half-Time)' : (v === 1.0 ? '1.0x (Normal)' : (v === 1.5 ? '1.5x (Upbeat)' : '2.0x (Double-Time)'));
+      if (mTempoVal) mTempoVal.textContent = label;
+    });
+    mTempo.addEventListener('change', async () => {
+      try {
+        await fetch('/api/scenes/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode: 'music_sync', config: { tempoMultiplier: Number(mTempo.value) } })
+        });
+      } catch (err) {}
+    });
+  }
+
+  // 7. Holiday Audio Station Play Buttons
+  document.querySelectorAll('.btn-station-play').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const stationId = btn.dataset.stationId;
+      const rooms = Array.from(sonosSelectedRooms);
+      if (rooms.length === 0) {
+        rooms.push('Living Room Sonos');
+        sonosSelectedRooms.add('Living Room Sonos');
+      }
+
+      document.querySelectorAll('.station-card').forEach(card => {
+        card.classList.toggle('active', card.dataset.station === stationId);
+      });
+
+      const origText = btn.textContent;
+      btn.textContent = '⏳ Starting...';
+
+      try {
+        const res = await fetch('/api/sonos/play', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ stationId, rooms })
+        });
+        const data = await res.json();
+        if (data.status) handleSonosState(data.status);
+      } catch (err) {
+        console.warn('[Sonos] Play error:', err);
+      }
+      btn.textContent = origText;
+    });
+  });
+
+  // Allow clicking anywhere on a station card to trigger playback
+  document.querySelectorAll('.station-card').forEach(card => {
+    card.addEventListener('click', (e) => {
+      if (e.target.closest('.btn-station-play')) return;
+      const playBtn = card.querySelector('.btn-station-play');
+      if (playBtn) playBtn.click();
+    });
+  });
+
+  // 8. Music Transport Controls: Stop, Pause, Resume/Play, Next/Skip, Previous, Mute All
+  document.querySelectorAll('.btn-sonos-stop').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      try {
+        const res = await fetch('/api/sonos/stop', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ restore: true })
+        });
+        const data = await res.json();
+        if (data.status) handleSonosState(data.status);
+      } catch (err) {}
+    });
+  });
+
+  document.querySelectorAll('.btn-sonos-pause').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      try {
+        const res = await fetch('/api/sonos/pause', { method: 'POST' });
+        const data = await res.json();
+        if (data.status) handleSonosState(data.status);
+      } catch (err) {}
+    });
+  });
+
+  document.querySelectorAll('.btn-sonos-resume').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      try {
+        const res = await fetch('/api/sonos/resume', { method: 'POST' });
+        const data = await res.json();
+        if (data.status) handleSonosState(data.status);
+      } catch (err) {}
+    });
+  });
+
+  document.querySelectorAll('.btn-sonos-next').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const category = btn.dataset.category || null;
+      try {
+        const res = await fetch('/api/sonos/next', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ category })
+        });
+        const data = await res.json();
+        if (data.status) handleSonosState(data.status);
+      } catch (err) {}
+    });
+  });
+
+  document.querySelectorAll('.btn-sonos-prev').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const category = btn.dataset.category || null;
+      try {
+        const res = await fetch('/api/sonos/previous', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ category })
+        });
+        const data = await res.json();
+        if (data.status) handleSonosState(data.status);
+      } catch (err) {}
+    });
+  });
+
+  document.querySelectorAll('.btn-sonos-mute-all').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      sonosAllMuted = !sonosAllMuted;
+      document.querySelectorAll('.btn-sonos-mute-all').forEach(b => {
+        b.textContent = sonosAllMuted ? '🔊 Unmute' : '🔇 Mute';
+      });
+      try {
+        const res = await fetch('/api/sonos/mute-all', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ muted: sonosAllMuted })
+        });
+        const data = await res.json();
+        if (data.status) handleSonosState(data.status);
+      } catch (err) {}
+    });
+  });
+
+  // Master Volume Slider in Settings
+  const masterVolSlider = document.getElementById('sonos-master-vol');
+  const masterVolLabel = document.getElementById('sonos-master-vol-label');
+  if (masterVolSlider) {
+    masterVolSlider.addEventListener('input', () => {
+      if (masterVolLabel) masterVolLabel.textContent = `${masterVolSlider.value}%`;
+    });
+    masterVolSlider.addEventListener('change', async () => {
+      const volume = Number(masterVolSlider.value);
+      try {
+        const res = await fetch('/api/sonos/volume', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ volume })
+        });
+        const data = await res.json();
+        if (data.status) handleSonosState(data.status);
+      } catch (err) {}
+    });
+  }
+
+  // Discover Sonos Buttons (in Settings and inline in panels)
+  const discoverBtns = [
+    document.getElementById('btn-discover-sonos'),
+    ...document.querySelectorAll('.btn-sonos-discover-inline')
+  ].filter(Boolean);
+
+  discoverBtns.forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const orig = btn.textContent;
+      btn.textContent = '⏳ Scanning...';
+      try {
+        const res = await fetch('/api/sonos/discover', { method: 'POST' });
+        const data = await res.json();
+        if (data.rooms) {
+          updateSonosRoomsUi(data.rooms);
+        }
+      } catch (err) {}
+      btn.textContent = orig;
+    });
+  });
+}
+
+// --- Target Smart Lights & Zones Controller (Inside & Outside) ---
+async function initHalloweenLightsControl() {
+  const container = document.getElementById('halloween-lights-section');
+  if (!container) return;
+
+  const outsideList = document.getElementById('outside-lights-list');
+  const insideList = document.getElementById('inside-lights-list');
+  const countBadge = document.getElementById('halloween-lights-count-badge');
+  const outsideCountEl = document.getElementById('outside-lights-count');
+  const insideCountEl = document.getElementById('inside-lights-count');
+  const summaryTextEl = document.getElementById('halloween-active-targets-summary');
+  const badgesEl = document.getElementById('halloween-selection-badges');
+  const btnRefresh = document.getElementById('btn-refresh-smart-lights');
+
+  let discoveredLights = [];
+  let discoveredRooms = [];
+  let discoveredPresets = {};
+
+  async function loadLightsData() {
+    if (countBadge) countBadge.textContent = 'Scanning lights...';
+    try {
+      const res = await safeFetchJson('/api/lights/all');
+      if (res.ok && res.data && res.data.lights) {
+        discoveredLights = res.data.lights;
+        discoveredRooms = res.data.rooms || [];
+        discoveredPresets = res.data.presets || {};
+        renderSmartLightsUi();
+      } else {
+        const rRes = await safeFetchJson('/api/hue/rooms');
+        if (rRes.ok && rRes.data && rRes.data.rooms) {
+          discoveredRooms = rRes.data.rooms;
+        }
+      }
+    } catch (e) {
+      console.warn('[Lights] Failed to fetch lights:', e);
+    }
+  }
+
+  function getSelectedIds() {
+    return getCurrentlySelectedTargetIds();
+  }
+
+  function renderSmartLightsUi() {
+    if (!outsideList || !insideList) return;
+
+    const selectedTargetIds = getSelectedIds();
+    const outsideLights = discoveredLights.filter(l => l.zone === 'outside');
+    const insideLights = discoveredLights.filter(l => l.zone !== 'outside');
+
+    if (outsideCountEl) outsideCountEl.textContent = outsideLights.length;
+    if (insideCountEl) insideCountEl.textContent = insideLights.length;
+    if (countBadge) {
+      countBadge.textContent = `${discoveredLights.length} Lights Discovered (${outsideLights.length} Outside, ${insideLights.length} Inside)`;
+    }
+
+    const isLightSelected = (light) => {
+      const rawStr = String(light.rawId);
+      const idStr = String(light.id);
+      if (selectedTargetIds.includes(rawStr) || selectedTargetIds.includes(idStr)) return true;
+      if (selectedTargetIds.includes('all')) return true;
+      if (selectedTargetIds.includes('outside') && light.zone === 'outside') return true;
+      if (selectedTargetIds.includes('inside') && light.zone !== 'outside') return true;
+      return false;
+    };
+
+    const renderCard = (light) => {
+      const selected = isLightSelected(light);
+      const nameL = (light.name || '').toLowerCase();
+      const roomL = (light.room || '').toLowerCase();
+      const icon = light.zone === 'outside'
+        ? (nameL.includes('flower') ? '🌺' : (nameL.includes('spotlight') || nameL.includes('lily') || nameL.includes('flood') ? '🔦' : (nameL.includes('wall') ? '🧱' : (nameL.includes('pump') ? '🏊' : '💡'))))
+        : (roomL.includes('office') ? '💼' : (roomL.includes('kitchen') ? '🍳' : (roomL.includes('play') ? '🧸' : (roomL.includes('bonus') ? '🎮' : (nameL.includes('clock') ? '🕰️' : (nameL.includes('bed') ? '🛏️' : (nameL.includes('tv') ? '📺' : (nameL.includes('lamp') ? '🛋️' : '💡'))))))));
+
+      const sourceLabel = light.source === 'hue'
+        ? 'Philips Hue'
+        : (light.source === 'wiz'
+          ? 'WiZ UDP'
+          : (light.source === 'homebridge_smartthings'
+            ? 'Homebridge'
+            : 'Homebridge Tuya'));
+
+      return `
+        <div class="light-item-card ${selected ? 'selected' : ''}" data-light-id="${light.id}" data-raw-id="${light.rawId}" data-room-id="${light.roomId || ''}" data-zone="${light.zone}">
+          <input type="checkbox" class="light-item-checkbox" value="${light.rawId}" ${selected ? 'checked' : ''}>
+          <span class="light-item-icon">${icon}</span>
+          <div class="light-item-info">
+            <span class="light-item-name">${escapeHtml(light.name)}</span>
+            <div class="light-item-meta">
+              <span class="light-tag-badge ${light.zone}">${escapeHtml(light.zoneDetail || light.room)}</span>
+              <span class="light-source-badge">${sourceLabel}</span>
+              <span style="color: ${light.reachable !== false ? '#10b981' : '#94a3b8'};">● ${light.reachable !== false ? 'Online' : 'Offline'}</span>
+            </div>
+          </div>
+        </div>
+      `;
+    };
+
+    outsideList.innerHTML = outsideLights.map(renderCard).join('');
+    insideList.innerHTML = insideLights.map(renderCard).join('');
+
+    container.querySelectorAll('.light-item-card').forEach(card => {
+      card.addEventListener('click', async (e) => {
+        const checkbox = card.querySelector('.light-item-checkbox');
+        if (e.target !== checkbox) {
+          checkbox.checked = !checkbox.checked;
+        }
+        card.classList.toggle('selected', checkbox.checked);
+        await updateActiveSelectionFromCheckboxes();
+      });
+    });
+
+    updateSummaryDisplay();
+  }
+
+  async function updateActiveSelectionFromCheckboxes() {
+    const checked = container.querySelectorAll('.light-item-checkbox:checked');
+    const checkedIds = Array.from(checked).map(c => c.value);
+
+    const targetEl = document.getElementById('hue-target-id');
+    if (targetEl) targetEl.value = checkedIds.join(', ');
+
+    const typeEl = document.getElementById('hue-target-type');
+    if (typeEl) typeEl.value = 'bulb';
+
+    await saveConfig({
+      philipsHue: {
+        ...state.config.philipsHue,
+        targetType: 'bulb',
+        targetId: checkedIds.join(', '),
+        targetIds: checkedIds
+      }
+    });
+
+    updateSummaryDisplay();
+  }
+
+  function updateSummaryDisplay() {
+    const selected = getSelectedIds();
+    const hasFlowerbeds = ['13', '14', '15', '16', 'st-37', 'st-38'].some(id => selected.includes(id));
+    const hasSpotlights = ['17', '18', '19'].some(id => selected.includes(id));
+    const hasFloods = ['ebe02d4359256699411lit', 'eb3c0ea9f97c9e8f917fvw', 'eb59aaa59a1df59f03jgb0', 'eb186ba4579b19aa13j5ft', '42015605483fda47e4a5', '80516024483fda0ee7a1'].some(id => selected.includes(id));
+    const hasLivingRoom = ['1', '2', '3', '4', '6', '7', '8', 'cc40854204ec', 'st-45'].some(id => selected.includes(id));
+    const hasOffice = ['st-67', 'st-72', 'st-76'].some(id => selected.includes(id));
+    const hasBonus = ['st-80', 'st-22', 'st-26', 'st-59', 'st-32'].some(id => selected.includes(id));
+    const hasKitchen = ['5', 'st-34'].some(id => selected.includes(id));
+    const hasPlay = selected.includes('12');
+    const hasLindsayOffice = ['cc408552c6ea', '11'].some(id => selected.includes(id));
+
+    const badges = [];
+    if (hasFlowerbeds) badges.push('<span class="badge-zone-pill outside-badge">🌺 Pool Flowerbeds</span>');
+    if (hasSpotlights) badges.push('<span class="badge-zone-pill outside-badge">🏡 Front Spotlights</span>');
+    if (hasFloods) badges.push('<span class="badge-zone-pill outside-badge">🔦 Yard Floods</span>');
+    if (hasLivingRoom) badges.push('<span class="badge-zone-pill inside-badge">🛋️ Living Room</span>');
+    if (hasOffice) badges.push('<span class="badge-zone-pill inside-badge">💼 Ben’s Office</span>');
+    if (hasBonus) badges.push('<span class="badge-zone-pill inside-badge">🎮 Bonus Room</span>');
+    if (hasKitchen) badges.push('<span class="badge-zone-pill inside-badge">🍳 Kitchen</span>');
+    if (hasPlay) badges.push('<span class="badge-zone-pill inside-badge">🧸 Playroom</span>');
+    if (hasLindsayOffice) badges.push('<span class="badge-zone-pill inside-badge">💻 Lindsay’s Office</span>');
+
+    if (badgesEl) {
+      badgesEl.innerHTML = badges.length > 0 ? badges.join('') : '<span style="color: #94a3b8; font-size: 0.72rem;">No lights selected</span>';
+    }
+
+    if (summaryTextEl) {
+      summaryTextEl.textContent = `${selected.length} Smart Lights Active`;
+    }
+  }
+
+  window.updateHalloweenSummaryDisplay = updateSummaryDisplay;
+
+  function showExternalDeselectNotification(lightName) {
+    let toast = document.getElementById('scene-external-toast');
+    if (!toast) {
+      toast = document.createElement('div');
+      toast.id = 'scene-external-toast';
+      toast.style.cssText = 'position: fixed; bottom: 24px; right: 24px; z-index: 9999; background: rgba(15, 23, 42, 0.94); border: 1px solid rgba(245, 158, 11, 0.6); border-radius: 10px; padding: 10px 16px; font-size: 0.84rem; color: #fef3c7; display: flex; align-items: center; gap: 8px; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.5); backdrop-filter: blur(8px); transition: opacity 0.3s ease, transform 0.3s ease; opacity: 0; transform: translateY(12px); pointer-events: none;';
+      document.body.appendChild(toast);
+    }
+    toast.innerHTML = `<span style="font-size: 1.1rem;">💡</span> <span><strong>${escapeHtml(lightName)}</strong> turned off in Home app — deselected from scene</span>`;
+    toast.style.opacity = '1';
+    toast.style.transform = 'translateY(0)';
+    if (toast._hideTimeout) clearTimeout(toast._hideTimeout);
+    toast._hideTimeout = setTimeout(() => {
+      toast.style.opacity = '0';
+      toast.style.transform = 'translateY(12px)';
+    }, 4000);
+  }
+
+  // Zone Preset Pills Click
+  container.querySelectorAll('[data-zone-preset]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const preset = btn.dataset.zonePreset;
+      container.querySelectorAll('[data-zone-preset]').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+
+      let targetsToSet = [];
+      if (preset === 'all') {
+        targetsToSet = discoveredLights.map(l => String(l.rawId));
+      } else if (preset === 'outside') {
+        targetsToSet = discoveredLights.filter(l => l.zone === 'outside').map(l => String(l.rawId));
+      } else if (preset === 'inside') {
+        targetsToSet = discoveredLights.filter(l => l.zone !== 'outside').map(l => String(l.rawId));
+      } else if (preset === 'pool_flowerbeds') {
+        targetsToSet = ['13', '14', '15', '16', 'st-37', 'st-38'];
+      } else if (preset === 'front_house') {
+        targetsToSet = ['17', '18', '19'];
+      } else if (preset === 'bens_office') {
+        targetsToSet = ['st-67', 'st-72', 'st-76'];
+      } else if (preset === 'bonus_room') {
+        targetsToSet = ['st-80', 'st-22', 'st-26', 'st-59', 'st-32'];
+      } else if (preset === 'kitchen') {
+        targetsToSet = ['5', 'st-34'];
+      } else if (preset === 'playroom') {
+        targetsToSet = ['12'];
+      } else if (preset === 'lindsays_office') {
+        targetsToSet = ['cc408552c6ea', '11'];
+      }
+
+      const targetEl = document.getElementById('hue-target-id');
+      if (targetEl) targetEl.value = targetsToSet.join(', ');
+
+      const typeEl = document.getElementById('hue-target-type');
+      if (typeEl) typeEl.value = 'bulb';
+
+      await saveConfig({
+        philipsHue: {
+          ...state.config.philipsHue,
+          targetType: 'bulb',
+          targetId: targetsToSet.join(', '),
+          targetIds: targetsToSet
+        }
+      });
+
+      renderSmartLightsUi();
+    });
+  });
+
+  const btnToggleOutside = document.getElementById('btn-toggle-outside-all');
+  if (btnToggleOutside) {
+    btnToggleOutside.addEventListener('click', async () => {
+      const outsideCheckboxes = outsideList.querySelectorAll('.light-item-checkbox');
+      const allChecked = Array.from(outsideCheckboxes).every(cb => cb.checked);
+      outsideCheckboxes.forEach(cb => {
+        cb.checked = !allChecked;
+        cb.closest('.light-item-card')?.classList.toggle('selected', cb.checked);
+      });
+      await updateActiveSelectionFromCheckboxes();
+    });
+  }
+
+  const btnToggleInside = document.getElementById('btn-toggle-inside-all');
+  if (btnToggleInside) {
+    btnToggleInside.addEventListener('click', async () => {
+      const insideCheckboxes = insideList.querySelectorAll('.light-item-checkbox');
+      const allChecked = Array.from(insideCheckboxes).every(cb => cb.checked);
+      insideCheckboxes.forEach(cb => {
+        cb.checked = !allChecked;
+        cb.closest('.light-item-card')?.classList.toggle('selected', cb.checked);
+      });
+      await updateActiveSelectionFromCheckboxes();
+    });
+  }
+
+  if (btnRefresh) {
+    btnRefresh.addEventListener('click', async () => {
+      btnRefresh.innerHTML = '<span>⏳ Scanning...</span>';
+      await loadLightsData();
+      btnRefresh.innerHTML = '<span>✅ Scanned!</span>';
+      setTimeout(() => { btnRefresh.innerHTML = '<span>🔄 Scan Lights</span>'; }, 2000);
+    });
+  }
+
+  // Initial load
+  await loadLightsData();
+}
+
 

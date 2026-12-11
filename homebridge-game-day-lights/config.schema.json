@@ -1,0 +1,42 @@
+{
+  "pluginAlias": "GameDayLights",
+  "pluginType": "platform",
+  "singular": true,
+  "headerDisplay": "Connects your **Game Day Lights** server to Apple HomeKit, exposing a momentary **Goal Celebration** switch (and optional team switches) that you can add to any HomeKit Scene or trigger with Siri.",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "title": "Platform Name",
+        "type": "string",
+        "default": "Game Day Lights",
+        "required": true
+      },
+      "serverUrl": {
+        "title": "Game Day Lights Server URL",
+        "type": "string",
+        "default": "http://192.168.86.38:3300",
+        "required": true,
+        "description": "URL of your running Game Day Lights server (e.g. http://192.168.86.38:3300)"
+      },
+      "celebrationSwitchName": {
+        "title": "Celebration Trigger Switch Name",
+        "type": "string",
+        "default": "Game Day Goal Celebration",
+        "description": "Name of the momentary switch exposed in Apple Home for triggering the active team's Goal/Touchdown Celebration."
+      },
+      "exposeTeamCelebrationSwitches": {
+        "title": "Expose Per-Team Celebration Switches",
+        "type": "boolean",
+        "default": false,
+        "description": "Also expose individual momentary celebration switches for Canes, Wolfpack, Vikings, and Vols."
+      },
+      "exposeSystemSwitch": {
+        "title": "Expose Game Day Armed Switch",
+        "type": "boolean",
+        "default": false,
+        "description": "Also expose a stateful switch to Arm/Disarm the Game Day Lights system."
+      }
+    }
+  }
+}

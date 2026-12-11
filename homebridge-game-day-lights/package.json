@@ -1,0 +1,26 @@
+{
+  "name": "homebridge-game-day-lights",
+  "version": "1.0.0",
+  "description": "Homebridge plugin for Game Day Lights — exposes momentary Goal Celebration trigger switches and Game Day switches to Apple HomeKit & Siri",
+  "main": "index.js",
+  "keywords": [
+    "homebridge-plugin",
+    "game-day-lights",
+    "philips-hue",
+    "homekit",
+    "sports",
+    "canes",
+    "wolfpack",
+    "vikings",
+    "vols"
+  ],
+  "engines": {
+    "node": ">=18.0.0",
+    "homebridge": ">=1.6.0 <2.0.0"
+  },
+  "scripts": {
+    "test": "node --check index.js"
+  },
+  "author": "Game Day Lights",
+  "license": "MIT"
+}

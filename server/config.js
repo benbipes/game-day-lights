@@ -238,7 +238,8 @@ export const DEFAULT_USER_CONFIG = {
     celebrationBrightness: 254,
     celebrationDurationSeconds: 20,
     soundEnabled: true,
-    soundVolume: 0.8
+    soundVolume: 0.8,
+    streamDelaySeconds: 0
   }
 };
 

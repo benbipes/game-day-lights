@@ -1,6 +1,7 @@
 import http from 'node:http';
 import https from 'node:https';
 import { TEAMS } from './config.js';
+import { tuyaService } from './tuyaService.js';
 
 // Philips Hue Bridge uses internal self-signed TLS certificates on local private LAN (RFC 1918)
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
@@ -175,19 +176,115 @@ export function calculateVisualizerFixtureColors({
 export class LightService {
   constructor(config) {
     this.config = config;
-    this.currentMode = 'ambient'; // 'ambient' | 'celebration' | 'off'
-    this.currentTeamId = config.general.activeTeam || 'canes';
-    this.currentLightColor = TEAMS[this.currentTeamId]?.ambientRgb || [200, 16, 46];
+    this.currentTeamId = config.general?.activeTeam || null;
+    this.currentMode = this.currentTeamId ? 'ambient' : 'standby'; // 'standby' | 'ambient' | 'celebration' | 'off'
+    this.currentLightColor = (this.currentTeamId && TEAMS[this.currentTeamId]?.ambientRgb) || [200, 16, 46];
     this.activeCelebrationTimer = null;
     this.activeFlashInterval = null;
     this.activeHardwareStrobeInterval = null;
     this.lastStrobeColorIdx = -1;
     this.previousStates = {};
-    this.knownRoomBulbs = {};
+    this.preGameStates = {};
+    this.hasActiveAmbient = false;
+    this.knownRoomBulbs = {
+      '1': ['1', '2', '3', '4', '6', '7', '8'],
+      '2': ['1', '2', '3', '4', '6', '7', '8', '13', '14', '15', '16', '17', '18', '19'],
+      '3': ['12'],
+      '4': ['5'],
+      '6': ['1', '2', '3', '4'],
+      '7': ['1', '2', '3', '4', '5', '6', '7', '8'],
+      '10': ['10', '11'],
+      '12': ['9'],
+      '13': ['17', '18', '19'], // Front Porch: Lily Spotlights on front of house
+      '17': ['1', '2', '3', '4', '5', '6', '7', '8', '13', '14', '15', '16', '17', '18', '19'], // Halloween Sync All
+      '18': ['1', '3', '5', '7', '13', '15', '17', '19'],
+      '19': ['2', '4', '6', '8', '14', '16', '18'],
+      '81': ['13', '14', '15', '16'], // Pool Patio: Flowerbeds 1-4
+      '200': ['13', '14', '15', '16']
+    };
     this.flashStep = 0;
     this.logs = [];
     this.stateListeners = [];
     this.httpAgent = new http.Agent({ keepAlive: true, maxSockets: 8 });
+
+    // Web app lifecycle tracking:
+    // When enabled, the app only runs if at least one browser client is connected and a team is chosen
+    this.requireActiveWebApp = false;
+    this.activeWebClientsCount = 0;
+  }
+
+  enableWebAppRequirement(enabled = true) {
+    this.requireActiveWebApp = Boolean(enabled);
+  }
+
+  hasOpenWebApp() {
+    if (!this.requireActiveWebApp) return true;
+    return this.activeWebClientsCount > 0;
+  }
+
+  isAppRunning() {
+    return this.isSystemActive() && this.hasOpenWebApp() && Boolean(this.currentTeamId);
+  }
+
+  setWebClientsCount(count) {
+    const prevRunning = this.isAppRunning();
+    this.activeWebClientsCount = Math.max(0, count || 0);
+    const nowRunning = this.isAppRunning();
+
+    if (this.requireActiveWebApp && this.activeWebClientsCount === 0) {
+      this.handleWebAppClosed().catch(err => console.error('Error handling web app close:', err));
+    } else if (prevRunning !== nowRunning) {
+      this.notifyStateChange();
+    }
+  }
+
+  async handleWebAppClosed() {
+    if (this.currentMode === 'celebration') {
+      await this.endCelebration().catch(() => {});
+    } else if (this.hasActiveAmbient) {
+      await this.restoreLightsToPreGame().catch(() => {});
+    }
+    this.currentTeamId = null;
+    this.currentMode = 'standby';
+    this.hasActiveAmbient = false;
+    this.addLog('System', 'WEB_APP_CLOSED', 'Web app closed: Game Day Lights disarmed and lights restored.');
+    this.notifyStateChange({ appRunning: false, activeTeam: null });
+  }
+
+  async disarm() {
+    if (this.currentMode === 'celebration') {
+      await this.endCelebration().catch(() => {});
+    } else if (this.hasActiveAmbient) {
+      await this.restoreLightsToPreGame().catch(() => {});
+    }
+    this.currentTeamId = null;
+    this.currentMode = 'standby';
+    this.hasActiveAmbient = false;
+    this.addLog('System', 'DISARMED', 'Game Day Lights disarmed: Chosen team cleared, lights restored.');
+    this.notifyStateChange({ appRunning: false, activeTeam: null });
+  }
+
+  async selectTeam(teamId, dispatchToHardware = true) {
+    if (!TEAMS[teamId]) return false;
+    this.currentTeamId = teamId;
+    const team = TEAMS[teamId];
+    this.currentLightColor = team.ambientRgb;
+
+    if (this.isAppRunning()) {
+      this.currentMode = 'ambient';
+      if (dispatchToHardware) {
+        await this.setAmbientLighting(teamId, true);
+      }
+    } else {
+      this.currentMode = 'standby';
+    }
+
+    this.notifyStateChange({ activeTeam: teamId, appRunning: this.isAppRunning() });
+    return true;
+  }
+
+  getTeam(id) {
+    return (id && TEAMS[id]) ? TEAMS[id] : null;
   }
 
   onStateChange(fn) {
@@ -199,12 +296,16 @@ export class LightService {
   }
 
   notifyStateChange(extraData = {}) {
+    const isRunning = this.isAppRunning();
     const state = {
       mode: this.currentMode,
       activeTeam: this.currentTeamId,
       currentColor: this.currentLightColor,
       isCelebrating: this.currentMode === 'celebration',
       systemEnabled: this.isSystemActive(),
+      hasOpenWebApp: this.hasOpenWebApp(),
+      appRunning: isRunning,
+      activeWebClientsCount: this.activeWebClientsCount,
       ...extraData
     };
     for (const fn of this.stateListeners) {
@@ -229,12 +330,18 @@ export class LightService {
 
   updateConfig(newConfig) {
     const wasActive = this.isSystemActive();
-    this.config = { ...this.config, ...newConfig };
+    this.config = {
+      ...this.config,
+      ...newConfig,
+      homeAssistant: { ...(this.config?.homeAssistant || {}), ...(newConfig?.homeAssistant || {}) },
+      philipsHue: { ...(this.config?.philipsHue || {}), ...(newConfig?.philipsHue || {}) },
+      general: { ...(this.config?.general || {}), ...(newConfig?.general || {}) }
+    };
     const nowActive = this.isSystemActive();
 
     // If system was just switched to Standby while celebrating, immediately halt celebration and restore lights
     if (wasActive && !nowActive && this.currentMode === 'celebration') {
-      this.endCelebration();
+      this.endCelebration().catch(err => console.error('Error ending celebration on standby switch:', err));
     }
     this.addLog('System', 'CONFIG_UPDATE', `System settings updated (${nowActive ? 'System Active' : 'System Standby'})`);
   }
@@ -408,6 +515,9 @@ export class LightService {
   }
 
   async captureTargetState(targetId) {
+    if (tuyaService.isTuyaDevice(targetId) || String(targetId).startsWith('wiz-') || String(targetId) === 'cc40854204ec') {
+      return null;
+    }
     const hue = this.config.philipsHue;
     if (!hue || !hue.enabled) return null;
     const cleanIp = (hue.bridgeIp || '').replace(/^https?:\/\//, '').replace(/\/+$/, '');
@@ -515,7 +625,7 @@ export class LightService {
   }
 
   async dispatchHueBulbs(cleanIp, username, bulbAssignments, transitiontime = 0) {
-    const entries = Object.entries(bulbAssignments);
+    const entries = Object.entries(bulbAssignments).filter(([bulbId]) => !tuyaService.isTuyaDevice(bulbId) && !String(bulbId).startsWith('wiz-') && String(bulbId) !== 'cc40854204ec');
     if (entries.length === 0) return [];
 
     const startTime = Date.now();
@@ -545,6 +655,9 @@ export class LightService {
   }
 
   async dispatchSingleHueTarget(cleanIp, username, targetType, targetId, bodyPayload) {
+    if (tuyaService.isTuyaDevice(targetId) || String(targetId).startsWith('wiz-') || String(targetId) === 'cc40854204ec') {
+      return { success: true, targetId: String(targetId), skipped: true };
+    }
     const isGroup = isGroupTarget(targetType);
     const path = isGroup
       ? `/api/${username}/groups/${targetId}/action`
@@ -655,9 +768,10 @@ export class LightService {
   }
 
   async getHueRooms(bridgeIp, username) {
-    const cleanIp = (bridgeIp || '').replace(/^https?:\/\//, '').replace(/\/+$/, '');
+    const cleanIp = (bridgeIp || this.config.philipsHue?.bridgeIp || '').replace(/^https?:\/\//, '').replace(/\/+$/, '');
+    const user = (username || this.config.philipsHue?.username || '').trim();
     try {
-      const res = await this.fetchHue(cleanIp, `/api/${username}/groups`, { timeout: 5000 });
+      const res = await this.fetchHue(cleanIp, `/api/${user}/groups`, { timeout: 5000 });
       const groups = await res.json();
       const rooms = [];
       if (Array.isArray(groups)) {
@@ -669,19 +783,616 @@ export class LightService {
           if (grp && typeof grp === 'object' && grp.name) {
             const lights = Array.isArray(grp.lights) ? grp.lights : [];
             this.knownRoomBulbs[String(id)] = lights;
+
+            // Classify Inside vs Outside zones
+            const nameLower = grp.name.toLowerCase();
+            let zone = 'inside';
+            let zoneLabel = '🏡 Inside';
+            let subtitle = `${lights.length} 💡`;
+
+            if (String(id) === '17' || nameLower.includes('sync all') || nameLower.includes('all lights')) {
+              zone = 'all';
+              zoneLabel = '🎃 Whole Home';
+              subtitle = 'All Inside & Outside Color Lights (15 Bulbs)';
+            } else if (String(id) === '81' || nameLower.includes('pool')) {
+              zone = 'outside';
+              zoneLabel = '🌲 Outside';
+              subtitle = 'Pool Patio Flowerbeds (Bulbs 13, 14, 15, 16)';
+            } else if (String(id) === '13' || nameLower.includes('front')) {
+              zone = 'outside';
+              zoneLabel = '🌲 Outside';
+              subtitle = 'Front Side of House (Lily Spotlights 17, 18, 19)';
+            } else if (nameLower.includes('patio') || nameLower.includes('porch') || nameLower.includes('yard') || nameLower.includes('driveway')) {
+              zone = 'outside';
+              zoneLabel = '🌲 Outside';
+            } else if (String(id) === '1') {
+              subtitle = 'Living Room (7 Bulbs)';
+            } else if (String(id) === '4') {
+              subtitle = 'Ben’s Office (Desk Left & Right, Desk Lamp)';
+            } else if (String(id) === '8') {
+              subtitle = 'Bonus Room (Lamps, Floor, Couch, Computer Desk)';
+            } else if (String(id) === '3') {
+              subtitle = 'Playroom (Play Room Lamp)';
+            } else if (String(id) === '16') {
+              subtitle = 'Kitchen (Kitchen Light Hue Go, China Hutch)';
+            } else if (String(id) === '10') {
+              subtitle = 'Master Bedroom (Ben’s & Lindsay’s Bedside)';
+            }
+
             rooms.push({
               id: String(id),
               name: grp.name,
               type: grp.type || 'Room',
+              zone,
+              zoneLabel,
+              subtitle,
               lights
             });
           }
         }
       }
+
+      // Sort: Outside first, then Inside, then utility groups
+      rooms.sort((a, b) => {
+        if (a.zone === 'outside' && b.zone !== 'outside') return -1;
+        if (a.zone !== 'outside' && b.zone === 'outside') return 1;
+        return Number(a.id) - Number(b.id);
+      });
+
       return { success: true, rooms };
     } catch (err) {
       return { success: false, error: err.message };
     }
+  }
+
+  async getHueLights(bridgeIp, username) {
+    const cleanIp = (bridgeIp || this.config.philipsHue?.bridgeIp || '').replace(/^https?:\/\//, '').replace(/\/+$/, '');
+    const user = (username || this.config.philipsHue?.username || '').trim();
+    if (!cleanIp || !user) {
+      return { success: false, error: 'Bridge IP or Application Key not configured' };
+    }
+
+    try {
+      const [lightsRes, groupsRes] = await Promise.all([
+        this.fetchHue(cleanIp, `/api/${user}/lights`, { timeout: 5000 }),
+        this.fetchHue(cleanIp, `/api/${user}/groups`, { timeout: 5000 }).catch(() => null)
+      ]);
+
+      const lightsData = await lightsRes.json();
+      if (!lightsData || (Array.isArray(lightsData) && lightsData[0]?.error)) {
+        return { success: false, error: lightsData?.[0]?.error?.description || 'Could not fetch lights' };
+      }
+
+      let groupsData = {};
+      if (groupsRes && groupsRes.ok) {
+        groupsData = await groupsRes.json().catch(() => ({}));
+      }
+
+      const roomMap = {};
+      const roomGroupMap = {};
+      if (groupsData && typeof groupsData === 'object') {
+        for (const [gid, grp] of Object.entries(groupsData)) {
+          if (grp.type === 'Room' && Array.isArray(grp.lights)) {
+            for (const lid of grp.lights) {
+              roomMap[String(lid)] = grp.name;
+              roomGroupMap[String(lid)] = String(gid);
+            }
+          }
+        }
+      }
+
+      const lightsList = [];
+      for (const [id, light] of Object.entries(lightsData)) {
+        const lidStr = String(id);
+        const name = light.name || `Light ${id}`;
+        const nameLower = name.toLowerCase();
+        let room = roomMap[lidStr] || 'Home';
+        let roomId = roomGroupMap[lidStr] || null;
+
+        if (lidStr === '5' || nameLower.includes('kitchen')) {
+          room = 'Kitchen';
+          roomId = '16';
+        } else if (lidStr === '12' || nameLower.includes('play')) {
+          room = 'Playroom';
+          roomId = '3';
+        }
+
+        const roomLower = room.toLowerCase();
+
+        let zone = 'inside';
+        let zoneLabel = '🏡 Inside';
+        let zoneDetail = room;
+
+        const isOutside = ['13', '14', '15', '16', '17', '18', '19'].includes(lidStr) ||
+          ['pool', 'flower', 'lily', 'calla', 'porch', 'patio', 'yard', 'driveway', 'outdoor', 'front'].some(w => nameLower.includes(w) || roomLower.includes(w));
+
+        if (isOutside) {
+          zone = 'outside';
+          zoneLabel = '🌲 Outside';
+          if (['13', '14', '15', '16'].includes(lidStr) || nameLower.includes('flower bed') || nameLower.includes('flowerbed')) {
+            zoneDetail = 'Pool Patio Flowerbeds';
+          } else if (['17', '18', '19'].includes(lidStr) || nameLower.includes('lily') || roomLower.includes('front')) {
+            zoneDetail = 'Front Side of House (Front Porch)';
+          } else {
+            zoneDetail = room;
+          }
+        } else if (lidStr === '5') {
+          zoneDetail = 'Kitchen Light (Hue Go RGB)';
+        } else if (lidStr === '6') {
+          zoneDetail = 'Night Light (Hue Go RGB)';
+        } else if (lidStr === '12') {
+          zoneDetail = 'Playroom Lamp (Bulb 12)';
+        }
+
+        const isColor = light.type?.toLowerCase().includes('color') || light.state?.xy !== undefined || light.state?.hue !== undefined;
+
+        lightsList.push({
+          id: `hue-${id}`,
+          rawId: lidStr,
+          name,
+          room,
+          roomId,
+          zone,
+          zoneLabel,
+          zoneDetail,
+          type: light.type || 'Light',
+          modelid: light.modelid || '',
+          isColor,
+          reachable: Boolean(light.state?.reachable),
+          on: Boolean(light.state?.on),
+          bri: light.state?.bri || 0,
+          source: 'hue'
+        });
+      }
+
+      // Sort: Outside lights first, then Inside
+      lightsList.sort((a, b) => {
+        if (a.zone !== b.zone) return a.zone === 'outside' ? -1 : 1;
+        return Number(a.rawId) - Number(b.rawId);
+      });
+
+      return { success: true, lights: lightsList };
+    } catch (err) {
+      return { success: false, error: err.message };
+    }
+  }
+
+  async getAllSmartLights(bridgeIp, username) {
+    const cleanIp = (bridgeIp || this.config.philipsHue?.bridgeIp || '').trim();
+    const user = (username || this.config.philipsHue?.username || '').trim();
+
+    const [hueLightsResult, hueRoomsResult] = await Promise.all([
+      this.getHueLights(cleanIp, user),
+      this.getHueRooms(cleanIp, user)
+    ]);
+
+    const hueLights = hueLightsResult.success ? hueLightsResult.lights : [];
+    const hueRooms = hueRoomsResult.success ? hueRoomsResult.rooms : [];
+
+    // Homebridge & Smart Life / Tuya / WiZ / SmartThings lights
+    const homebridgeLights = [
+      // Tuya / Smart Life Outdoor Floodlights & Patio Lights
+      {
+        id: 'hb-flood-1',
+        rawId: 'ebe02d4359256699411lit',
+        name: 'Smart Floodlight 1',
+        room: 'Outside / Yard',
+        zone: 'outside',
+        zoneLabel: '🌲 Outside',
+        zoneDetail: 'Front / Yard Floodlight',
+        type: 'Smart Floodlight (RGB)',
+        isColor: true,
+        reachable: true,
+        on: true,
+        source: 'tuya_homebridge'
+      },
+      {
+        id: 'hb-flood-2',
+        rawId: 'eb3c0ea9f97c9e8f917fvw',
+        name: 'Smart Floodlight 2',
+        room: 'Outside / Yard',
+        zone: 'outside',
+        zoneLabel: '🌲 Outside',
+        zoneDetail: 'Patio Floodlight',
+        type: 'Smart Floodlight (RGB)',
+        isColor: true,
+        reachable: true,
+        on: true,
+        source: 'tuya_homebridge'
+      },
+      {
+        id: 'hb-flood-3',
+        rawId: 'eb59aaa59a1df59f03jgb0',
+        name: 'Smart Floodlight 3',
+        room: 'Outside / Yard',
+        zone: 'outside',
+        zoneLabel: '🌲 Outside',
+        zoneDetail: 'Patio Floodlight',
+        type: 'Smart Floodlight (RGB)',
+        isColor: true,
+        reachable: true,
+        on: true,
+        source: 'tuya_homebridge'
+      },
+      {
+        id: 'hb-flood-4',
+        rawId: 'eb186ba4579b19aa13j5ft',
+        name: 'Smart Floodlight 4',
+        room: 'Outside / Yard',
+        zone: 'outside',
+        zoneLabel: '🌲 Outside',
+        zoneDetail: 'Driveway Floodlight',
+        type: 'Smart Floodlight (RGB)',
+        isColor: true,
+        reachable: true,
+        on: true,
+        source: 'tuya_homebridge'
+      },
+      {
+        id: 'hb-wall-1',
+        rawId: '42015605483fda47e4a5',
+        name: 'Wall Light',
+        room: 'Outside / Wall',
+        zone: 'outside',
+        zoneLabel: '🌲 Outside',
+        zoneDetail: 'Patio Wall Light',
+        type: 'Smart Wall Light (RGB)',
+        isColor: true,
+        reachable: true,
+        on: true,
+        source: 'tuya_homebridge'
+      },
+      {
+        id: 'hb-pump-1',
+        rawId: '80516024483fda0ee7a1',
+        name: 'Pump Light',
+        room: 'Pool Equipment',
+        zone: 'outside',
+        zoneLabel: '🌲 Outside',
+        zoneDetail: 'Pool Pump Area',
+        type: 'Smart Light (RGB)',
+        isColor: true,
+        reachable: true,
+        on: true,
+        source: 'tuya_homebridge'
+      },
+      {
+        id: 'hb-basement-1',
+        rawId: '4677064210521ce7bb7a',
+        name: 'Basement Floor Lamp',
+        room: 'Basement',
+        zone: 'inside',
+        zoneLabel: '🏡 Inside',
+        zoneDetail: 'Basement Lamp',
+        type: 'Smart Bulb (RGB)',
+        isColor: true,
+        reachable: true,
+        on: true,
+        source: 'tuya_homebridge'
+      },
+      // WiZ Color Smart Lighting (Local UDP 38899 on LAN)
+      {
+        id: 'wiz-cc40854204ec',
+        rawId: 'cc40854204ec',
+        name: 'WiZ Color Bulb 1',
+        room: 'Living Room',
+        zone: 'inside',
+        zoneLabel: '🏡 Inside',
+        zoneDetail: 'WiZ RGB Color Bulb (Living / Home)',
+        type: 'WiZ Color Bulb',
+        isColor: true,
+        reachable: true,
+        on: true,
+        source: 'wiz',
+        ip: '192.168.86.73'
+      },
+      {
+        id: 'wiz-cc408552c6ea',
+        rawId: 'cc408552c6ea',
+        name: 'WiZ Color Bulb 2',
+        room: 'Lindsay’s Office / Den',
+        zone: 'inside',
+        zoneLabel: '🏡 Inside',
+        zoneDetail: 'WiZ RGB Color Bulb (Lindsay’s Office / Den)',
+        type: 'WiZ Color Bulb',
+        isColor: true,
+        reachable: true,
+        on: true,
+        source: 'wiz',
+        ip: '192.168.86.42'
+      },
+      {
+        id: 'wiz-cc40854251a2',
+        rawId: 'cc40854251a2',
+        name: 'WiZ Color Bulb 3',
+        room: 'Home Accent',
+        zone: 'inside',
+        zoneLabel: '🏡 Inside',
+        zoneDetail: 'WiZ RGB Color Bulb (Accent)',
+        type: 'WiZ Color Bulb',
+        isColor: true,
+        reachable: true,
+        on: true,
+        source: 'wiz',
+        ip: '192.168.86.77'
+      },
+      // Ben’s Office (Homebridge / SmartThings)
+      {
+        id: 'hb-st-67',
+        rawId: 'st-67',
+        name: 'Office Desk Left',
+        room: 'Ben’s Office',
+        zone: 'inside',
+        zoneLabel: '🏡 Inside',
+        zoneDetail: 'Ben’s Office Desk (Color Bulb)',
+        type: 'Extended color light',
+        isColor: true,
+        reachable: true,
+        on: true,
+        source: 'homebridge_smartthings'
+      },
+      {
+        id: 'hb-st-72',
+        rawId: 'st-72',
+        name: 'Office Desk Right',
+        room: 'Ben’s Office',
+        zone: 'inside',
+        zoneLabel: '🏡 Inside',
+        zoneDetail: 'Ben’s Office Desk (Color Bulb)',
+        type: 'Extended color light',
+        isColor: true,
+        reachable: true,
+        on: true,
+        source: 'homebridge_smartthings'
+      },
+      {
+        id: 'hb-st-76',
+        rawId: 'st-76',
+        name: 'Desk Lamp',
+        room: 'Ben’s Office',
+        zone: 'inside',
+        zoneLabel: '🏡 Inside',
+        zoneDetail: 'Ben’s Office Lamp',
+        type: 'Smart Lamp',
+        isColor: false,
+        reachable: true,
+        on: true,
+        source: 'homebridge_smartthings'
+      },
+      // Bonus Room (Homebridge / SmartThings)
+      {
+        id: 'hb-st-80',
+        rawId: 'st-80',
+        name: 'Bonus Lamps',
+        room: 'Bonus Room',
+        zone: 'inside',
+        zoneLabel: '🏡 Inside',
+        zoneDetail: 'Bonus Room Ambient Lamps',
+        type: 'Dimmable Light',
+        isColor: false,
+        reachable: true,
+        on: true,
+        source: 'homebridge_smartthings'
+      },
+      {
+        id: 'hb-st-22',
+        rawId: 'st-22',
+        name: 'Bonus Floor Lamp',
+        room: 'Bonus Room',
+        zone: 'inside',
+        zoneLabel: '🏡 Inside',
+        zoneDetail: 'Bonus Room Floor Lamp',
+        type: 'Dimmable Light',
+        isColor: false,
+        reachable: true,
+        on: true,
+        source: 'homebridge_smartthings'
+      },
+      {
+        id: 'hb-st-26',
+        rawId: 'st-26',
+        name: 'Bonus Couch Lamp',
+        room: 'Bonus Room',
+        zone: 'inside',
+        zoneLabel: '🏡 Inside',
+        zoneDetail: 'Bonus Room Couch Lamp',
+        type: 'Dimmable Light',
+        isColor: false,
+        reachable: true,
+        on: true,
+        source: 'homebridge_smartthings'
+      },
+      {
+        id: 'hb-st-59',
+        rawId: 'st-59',
+        name: 'Bonus Computer Desk',
+        room: 'Bonus Room',
+        zone: 'inside',
+        zoneLabel: '🏡 Inside',
+        zoneDetail: 'Bonus Room Computer Desk',
+        type: 'Dimmable Light',
+        isColor: false,
+        reachable: true,
+        on: true,
+        source: 'homebridge_smartthings'
+      },
+      {
+        id: 'hb-st-32',
+        rawId: 'st-32',
+        name: 'Bonus Hall',
+        room: 'Bonus Room',
+        zone: 'inside',
+        zoneLabel: '🏡 Inside',
+        zoneDetail: 'Bonus Room Hallway Light',
+        type: 'Smart Switch',
+        isColor: false,
+        reachable: true,
+        on: true,
+        source: 'homebridge_smartthings'
+      },
+      // Kitchen / Dining (Homebridge / SmartThings)
+      {
+        id: 'hb-st-34',
+        rawId: 'st-34',
+        name: 'China Hutch',
+        room: 'Kitchen',
+        zone: 'inside',
+        zoneLabel: '🏡 Inside',
+        zoneDetail: 'Kitchen Accent / China Hutch',
+        type: 'Smart Switch',
+        isColor: false,
+        reachable: true,
+        on: true,
+        source: 'homebridge_smartthings'
+      },
+      // Grandfather Clock & Decor (Homebridge / SmartThings)
+      {
+        id: 'hb-st-45',
+        rawId: 'st-45',
+        name: 'Grandfather Clock Hue',
+        room: 'Living Room',
+        zone: 'inside',
+        zoneLabel: '🏡 Inside',
+        zoneDetail: 'Living Room Grandfather Clock (Color)',
+        type: 'Extended color light',
+        isColor: true,
+        reachable: true,
+        on: true,
+        source: 'homebridge_smartthings'
+      },
+      {
+        id: 'hb-st-25',
+        rawId: 'st-25',
+        name: 'Sullivan Night Light Hue',
+        room: 'Sullivan’s Room',
+        zone: 'inside',
+        zoneLabel: '🏡 Inside',
+        zoneDetail: 'Sullivan Night Light (Color)',
+        type: 'Extended color light',
+        isColor: true,
+        reachable: true,
+        on: true,
+        source: 'homebridge_smartthings'
+      },
+      // Outdoor Patio Bollards (Homebridge / SmartThings)
+      {
+        id: 'hb-st-37',
+        rawId: 'st-37',
+        name: 'Hue Calla outdoor bollard 1',
+        room: 'Outside / Patio',
+        zone: 'outside',
+        zoneLabel: '🌲 Outside',
+        zoneDetail: 'Pool Patio Bollard (Color)',
+        type: 'Calla Outdoor Bollard',
+        isColor: true,
+        reachable: true,
+        on: true,
+        source: 'homebridge_smartthings'
+      },
+      {
+        id: 'hb-st-38',
+        rawId: 'st-38',
+        name: 'Hue Calla outdoor bollard 2',
+        room: 'Outside / Patio',
+        zone: 'outside',
+        zoneLabel: '🌲 Outside',
+        zoneDetail: 'Pool Patio Bollard (Color)',
+        type: 'Calla Outdoor Bollard',
+        isColor: true,
+        reachable: true,
+        on: true,
+        source: 'homebridge_smartthings'
+      }
+    ];
+
+    const allLights = [...hueLights, ...homebridgeLights];
+
+    // Presets for one-click zone control in Halloween scenes
+    const presets = {
+      all: {
+        id: 'all',
+        name: 'All Inside & Outside Lights',
+        description: 'Synchronizes all color changing smart lights inside and outside the house',
+        roomIds: ['17', '1', '13', '81'],
+        bulbIds: allLights.filter(l => l.isColor).map(l => l.rawId)
+      },
+      outside: {
+        id: 'outside',
+        name: 'Outside Only (Front of House & Pool Patio)',
+        description: 'Pool patio flowerbeds (13-16) and Front Porch Lily spotlights (17-19) plus floodlights',
+        roomIds: ['13', '81'],
+        bulbIds: allLights.filter(l => l.zone === 'outside').map(l => l.rawId)
+      },
+      inside: {
+        id: 'inside',
+        name: 'Inside Only (Living Room & Home)',
+        description: 'Living room, kitchen, and indoor accent lights',
+        roomIds: ['1'],
+        bulbIds: allLights.filter(l => l.zone === 'inside').map(l => l.rawId)
+      },
+      pool_flowerbeds: {
+        id: 'pool_flowerbeds',
+        name: 'Pool Patio Flowerbeds',
+        description: 'Pool Flower Bed 1, 2, 3, 4 (Group 81)',
+        roomIds: ['81'],
+        bulbIds: ['13', '14', '15', '16']
+      },
+      front_house: {
+        id: 'front_house',
+        name: 'Front Side of House',
+        description: 'Hue Lily Outdoor Spotlights 1, 2, 3 (Group 13)',
+        roomIds: ['13'],
+        bulbIds: ['17', '18', '19']
+      },
+      bens_office: {
+        id: 'bens_office',
+        name: 'Ben’s Office',
+        description: 'Office Desk Left & Right (Color Bulbs), Desk Lamp',
+        roomIds: ['4'],
+        bulbIds: ['st-67', 'st-72', 'st-76']
+      },
+      bonus_room: {
+        id: 'bonus_room',
+        name: 'Bonus Room',
+        description: 'Bonus Lamps, Floor Lamp, Couch Lamp, Computer Desk',
+        roomIds: ['8'],
+        bulbIds: ['st-80', 'st-22', 'st-26', 'st-59', 'st-32']
+      },
+      kitchen: {
+        id: 'kitchen',
+        name: 'Kitchen',
+        description: 'Kitchen Light (Hue Go RGB Color), China Hutch',
+        roomIds: ['16'],
+        bulbIds: ['5', 'st-34']
+      },
+      playroom: {
+        id: 'playroom',
+        name: 'Playroom',
+        description: 'Play Room Lamp',
+        roomIds: ['3'],
+        bulbIds: ['12']
+      },
+      lindsays_office: {
+        id: 'lindsays_office',
+        name: 'Lindsay’s Office / Den',
+        description: 'WiZ Color Bulb (Office / Den), Lindsay’s Bedside',
+        roomIds: ['10'],
+        bulbIds: ['cc408552c6ea', '11']
+      }
+    };
+
+    return {
+      success: true,
+      lights: allLights,
+      rooms: hueRooms,
+      presets,
+      counts: {
+        total: allLights.length,
+        outside: allLights.filter(l => l.zone === 'outside').length,
+        inside: allLights.filter(l => l.zone === 'inside').length,
+        color: allLights.filter(l => l.isColor).length
+      }
+    };
   }
 
 
@@ -716,6 +1427,23 @@ export class LightService {
 
     if (!dispatchToHardware || !this.isSystemActive()) return;
 
+    // Snapshot pre-game light states if not already captured so we can restore on disarm/close
+    const targetIds = this.getTargetIds();
+    if (Object.keys(this.preGameStates).length === 0 && this.config.philipsHue?.enabled) {
+      await Promise.allSettled(
+        targetIds.map(async (id) => {
+          const st = await this.captureTargetState(id);
+          if (st) {
+            this.preGameStates[id] = st;
+            if (!this.previousStates[id]) {
+              this.previousStates[id] = st;
+            }
+          }
+        })
+      );
+    }
+    this.hasActiveAmbient = true;
+
     // 1. Home Assistant Webhook
     this.dispatchHomeAssistantWebhook({
       event: 'ambient_sync',
@@ -735,7 +1463,6 @@ export class LightService {
     if (hue && hue.enabled) {
       const cleanIp = (hue.bridgeIp || '').replace(/^https?:\/\//, '').replace(/\/+$/, '');
       if (cleanIp && hue.username) {
-        const targetIds = this.getTargetIds();
         for (const tid of targetIds) {
           await this.dispatchSingleHueTarget(cleanIp, hue.username, isGroupTarget(hue.targetType) ? 'group' : 'light', tid, {
             on: true,
@@ -748,18 +1475,93 @@ export class LightService {
     }
   }
 
+  async restoreLightsToPreGame() {
+    const statesToRestore = Object.keys(this.preGameStates).length > 0 ? this.preGameStates : this.previousStates;
+    if (!statesToRestore || Object.keys(statesToRestore).length === 0) return;
+
+    const hue = this.config.philipsHue;
+    const cleanIp = (hue?.bridgeIp || '').replace(/^https?:\/\//, '').replace(/\/+$/, '');
+    const targetIds = this.getTargetIds();
+
+    await Promise.allSettled(
+      targetIds.map(async (id) => {
+        const saved = statesToRestore[id];
+        if (!saved) return;
+        if (saved.isGroup && saved.individualBulbs && Object.keys(saved.individualBulbs).length > 0 && cleanIp && hue.username) {
+          await Promise.allSettled(
+            Object.entries(saved.individualBulbs).map(async ([bulbId, bState]) => {
+              if (!bState.wasOn) {
+                await this.dispatchSingleHueTarget(cleanIp, hue.username, 'light', bulbId, { on: false, alert: 'none' });
+              } else {
+                const bPayload = {
+                  on: true,
+                  bri: typeof bState.bri === 'number' ? bState.bri : 254,
+                  alert: 'none',
+                  transitiontime: 10
+                };
+                if (bState.colormode === 'ct' && bState.ct) {
+                  bPayload.ct = bState.ct;
+                } else if (bState.colormode === 'hs' && typeof bState.hue === 'number') {
+                  bPayload.hue = bState.hue;
+                  if (typeof bState.sat === 'number') bPayload.sat = bState.sat;
+                } else if (bState.xy && Array.isArray(bState.xy)) {
+                  bPayload.xy = bState.xy;
+                }
+                await this.dispatchSingleHueTarget(cleanIp, hue.username, 'light', bulbId, bPayload);
+              }
+            })
+          );
+        } else if (cleanIp && hue.username) {
+          if (!saved.wasOn) {
+            await this.dispatchSingleHueTarget(cleanIp, hue.username, isGroupTarget(hue.targetType) ? 'group' : 'light', id, { on: false, alert: 'none' });
+          } else {
+            const payload = {
+              on: true,
+              bri: typeof saved.bri === 'number' ? saved.bri : 254,
+              alert: 'none',
+              transitiontime: 10
+            };
+            if (saved.colormode === 'ct' && saved.ct) {
+              payload.ct = saved.ct;
+            } else if (saved.colormode === 'hs' && typeof saved.hue === 'number') {
+              payload.hue = saved.hue;
+              if (typeof saved.sat === 'number') payload.sat = saved.sat;
+            } else if (saved.xy && Array.isArray(saved.xy)) {
+              payload.xy = saved.xy;
+            }
+            await this.dispatchSingleHueTarget(cleanIp, hue.username, isGroupTarget(hue.targetType) ? 'group' : 'light', id, payload);
+          }
+        }
+      })
+    );
+
+    this.preGameStates = {};
+    this.hasActiveAmbient = false;
+  }
+
   async triggerCelebration(teamId = null, scoreEvent = null) {
     const activeId = teamId || this.currentTeamId;
+    if (!activeId) {
+      return { bypassed: true, reason: 'no_team_chosen' };
+    }
     const team = TEAMS[activeId];
     if (!team) return;
 
-    if (!this.isSystemActive()) {
+    if (!this.isAppRunning()) {
+      let reasonDetail = 'App is not running';
+      if (!this.isSystemActive()) {
+        reasonDetail = 'System is in Standby mode (master toggle off)';
+      } else if (!this.hasOpenWebApp()) {
+        reasonDetail = 'Web app is not open (no active browser sessions)';
+      } else if (!this.currentTeamId && !teamId) {
+        reasonDetail = 'No team chosen (choose a team in the web app to arm lights)';
+      }
       this.addLog('Lighting', 'CELEBRATION_BYPASSED', {
-        reason: 'System is in Standby mode (master toggle off)',
+        reason: reasonDetail,
         team: team.name,
         event: scoreEvent
       });
-      return { bypassed: true, reason: 'system_disabled' };
+      return { bypassed: true, reason: !this.isSystemActive() ? 'system_disabled' : 'app_not_running', detail: reasonDetail };
     }
 
     this.currentTeamId = activeId;

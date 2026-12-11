@@ -8,12 +8,18 @@ export class EspnService {
     this.onMatchesUpdate = null;
     this.pollingInterval = null;
     this.fastPollingInterval = null;
+    this.streamSyncTickInterval = null;
     this.isFastPollingActive = false;
 
-    // Current match state per team
+    // Raw real-time ESPN state, time-series history buffer, and delayed celebrations
+    this.rawMatches = {};
+    this.matchHistory = {};
+    this.pendingCelebrations = [];
+
+    // Current match state per team (effective / stream-synced state)
     this.matches = {};
     for (const [key, team] of Object.entries(TEAMS)) {
-      this.matches[key] = {
+      const initialMatch = {
         teamId: key,
         teamName: team.name,
         teamShort: team.short,
@@ -40,28 +46,509 @@ export class EspnService {
         isLive: false,
         eventId: null,
         hasFetchedRealData: false,
+        streamDelaySeconds: this.getStreamDelaySeconds(),
+        liveClock: team.defaultMatch?.clock || '',
         source: 'Initializing',
         lastUpdated: new Date().toISOString()
       };
+      this.matches[key] = initialMatch;
+      this.rawMatches[key] = JSON.parse(JSON.stringify(initialMatch));
+      this.matchHistory[key] = [];
     }
 
     // Start background live polling
     this.startPolling();
   }
 
+  // Parse game clock string (e.g. "4:31", "04:31", "45.2", "431") into total seconds remaining
+  parseClockToSeconds(clockStr) {
+    if (clockStr === null || clockStr === undefined) return null;
+    const str = String(clockStr).trim();
+    if (!str) return null;
+
+    const colonMatch = str.match(/^(\d+):(\d+(?:\.\d+)?)$/);
+    if (colonMatch) {
+      const mins = parseInt(colonMatch[1], 10);
+      const secs = parseFloat(colonMatch[2]);
+      if (!isNaN(mins) && !isNaN(secs)) {
+        return Math.round(mins * 60 + secs);
+      }
+    }
+
+    const decMatch = str.match(/^(\d+\.\d+)$/);
+    if (decMatch) {
+      const secs = parseFloat(decMatch[1]);
+      if (!isNaN(secs)) return Math.round(secs);
+    }
+
+    const intMatch = str.match(/^(\d{1,4})$/);
+    if (intMatch) {
+      const num = parseInt(intMatch[1], 10);
+      if (num >= 100) {
+        const mins = Math.floor(num / 100);
+        const secs = num % 100;
+        return mins * 60 + secs;
+      }
+      return num;
+    }
+
+    return null;
+  }
+
+  formatSecondsToClock(sec, maxSeconds = 1200) {
+    if (sec === null || sec === undefined || isNaN(sec)) return '0:00';
+    const clamped = Math.max(0, Math.min(maxSeconds, Math.round(sec)));
+    const mins = Math.floor(clamped / 60);
+    const rem = clamped % 60;
+    return `${mins}:${String(rem).padStart(2, '0')}`;
+  }
+
+  getMaxPeriodSeconds(teamId, match = null) {
+    const team = TEAMS[teamId];
+    const sportStr = `${team?.sport || ''} ${team?.league || ''} ${match?.sport || ''} ${match?.league || ''} ${teamId}`.toLowerCase();
+    if (sportStr.includes('hockey') || sportStr.includes('nhl') || teamId === 'canes') return 20 * 60;
+    if (sportStr.includes('basketball') || sportStr.includes('nba')) return 12 * 60;
+    return 15 * 60;
+  }
+
+  getStreamDelaySeconds() {
+    const raw = this.lightService?.config?.general?.streamDelaySeconds;
+    if (typeof raw === 'number' && !isNaN(raw)) {
+      return Math.max(0, Math.min(600, Math.round(raw)));
+    }
+    return 0;
+  }
+
+  setStreamDelaySeconds(delaySec) {
+    const clamped = Math.max(0, Math.min(600, Math.round(Number(delaySec) || 0)));
+    if (this.lightService?.config?.general) {
+      this.lightService.config.general.streamDelaySeconds = clamped;
+    }
+    this.reschedulePendingCelebrations(clamped);
+    for (const teamId of Object.keys(this.matches)) {
+      this.matches[teamId] = this.getEffectiveMatch(teamId);
+    }
+    if (this.onMatchesUpdate) {
+      this.onMatchesUpdate(this.matches);
+    }
+    return clamped;
+  }
+
+  // Sync stream delay by entering the game clock currently shown on user's TV/stream (e.g. "4:31" while ESPN shows "3:35")
+  syncByTvClock(teamId, tvClockStr) {
+    const activeId = teamId || this.lightService?.currentTeamId || 'canes';
+    const tvSec = this.parseClockToSeconds(tvClockStr);
+    if (tvSec === null) {
+      return {
+        success: false,
+        error: 'Invalid clock format. Enter time remaining as MM:SS (e.g. 4:31).'
+      };
+    }
+
+    const rawMatch = this.rawMatches[activeId] || this.matches[activeId];
+    const maxPeriodSec = this.getMaxPeriodSeconds(activeId, rawMatch);
+    let liveSec = this.parseClockToSeconds(rawMatch?.clock);
+
+    if (liveSec === null) {
+      const detailLower = String(rawMatch?.statusDetail || rawMatch?.clock || '').toLowerCase();
+      if (detailLower.includes('end') || detailLower.includes('int') || detailLower.includes('halftime') || detailLower.includes('final')) {
+        liveSec = 0;
+      }
+    }
+
+    let delaySec = 0;
+    if (liveSec !== null) {
+      if (tvSec >= liveSec) {
+        delaySec = tvSec - liveSec;
+      } else {
+        const elapsedInNewPeriod = Math.max(0, maxPeriodSec - liveSec);
+        if (tvSec <= 180 && elapsedInNewPeriod <= 180) {
+          delaySec = tvSec + elapsedInNewPeriod;
+        } else {
+          delaySec = 0;
+        }
+      }
+    }
+
+    delaySec = Math.max(0, Math.min(600, Math.round(delaySec)));
+
+    if (rawMatch) {
+      const now = Date.now();
+      this.matchHistory[activeId] = [{
+        timestamp: now,
+        clockSeconds: liveSec,
+        period: rawMatch.period,
+        scoreTeam: rawMatch.scoreTeam,
+        scoreOpponent: rawMatch.scoreOpponent,
+        match: JSON.parse(JSON.stringify(rawMatch))
+      }];
+    }
+
+    const appliedDelay = this.setStreamDelaySeconds(delaySec);
+    const effectiveMatch = this.getMatch(activeId);
+
+    this.lightService?.addLog('Stream Sync', 'STREAM_CLOCK_SYNCED', {
+      team: rawMatch?.teamName || activeId,
+      tvClock: this.formatSecondsToClock(tvSec, maxPeriodSec),
+      liveEspnClock: rawMatch?.clock || 'N/A',
+      calculatedDelaySeconds: appliedDelay
+    });
+
+    return {
+      success: true,
+      teamId: activeId,
+      tvClock: this.formatSecondsToClock(tvSec, maxPeriodSec),
+      liveClock: rawMatch?.clock || '',
+      streamDelaySeconds: appliedDelay,
+      match: effectiveMatch
+    };
+  }
+
+  recordMatchSnapshot(teamId, rawMatch) {
+    if (!rawMatch) return;
+    if (!this.matchHistory[teamId]) {
+      this.matchHistory[teamId] = [];
+    }
+    const now = Date.now();
+    const clockSeconds = this.parseClockToSeconds(rawMatch.clock);
+    const history = this.matchHistory[teamId];
+
+    history.push({
+      timestamp: now,
+      clockSeconds,
+      period: rawMatch.period,
+      scoreTeam: rawMatch.scoreTeam,
+      scoreOpponent: rawMatch.scoreOpponent,
+      match: JSON.parse(JSON.stringify(rawMatch))
+    });
+
+    // Keep last 15 minutes of snapshots
+    const cutoff = now - 15 * 60 * 1000;
+    while (history.length > 1 && history[0].timestamp < cutoff) {
+      history.shift();
+    }
+  }
+
+  getEffectiveMatch(teamId) {
+    const rawMatch = this.rawMatches[teamId] || this.matches[teamId];
+    if (!rawMatch) return null;
+
+    const delaySec = this.getStreamDelaySeconds();
+    const isLive = rawMatch.isLive || rawMatch.gameState === 'in' || rawMatch.status === 'LIVE';
+    if (delaySec <= 0 || !isLive) {
+      return {
+        ...rawMatch,
+        streamDelaySeconds: delaySec,
+        liveClock: rawMatch.clock
+      };
+    }
+
+    const now = Date.now();
+    const targetTime = now - delaySec * 1000;
+    const history = this.matchHistory[teamId] || [];
+    const maxPeriodSec = this.getMaxPeriodSeconds(teamId, rawMatch);
+
+    if (history.length === 0) {
+      const rawSec = this.parseClockToSeconds(rawMatch.clock);
+      const shiftedClock = rawSec !== null
+        ? this.formatSecondsToClock(rawSec + delaySec, maxPeriodSec)
+        : rawMatch.clock;
+      const statusDetail = (rawMatch.statusDetail && rawMatch.clock && rawMatch.statusDetail.includes(rawMatch.clock))
+        ? rawMatch.statusDetail.replace(rawMatch.clock, shiftedClock)
+        : rawMatch.statusDetail;
+      return {
+        ...rawMatch,
+        clock: shiftedClock,
+        statusDetail,
+        streamDelaySeconds: delaySec,
+        liveClock: rawMatch.clock
+      };
+    }
+
+    // Case 1: targetTime is earlier than our oldest recorded snapshot (initial countdown after user sets delay)
+    if (targetTime <= history[0].timestamp) {
+      const oldest = history[0];
+      const baseMatch = oldest.match;
+      const unbufferedSec = Math.max(0, (oldest.timestamp - targetTime) / 1000);
+      const baseSec = oldest.clockSeconds !== null ? oldest.clockSeconds : this.parseClockToSeconds(baseMatch.clock);
+      const shiftedClock = baseSec !== null
+        ? this.formatSecondsToClock(baseSec + unbufferedSec, maxPeriodSec)
+        : baseMatch.clock;
+      const statusDetail = (baseMatch.statusDetail && baseMatch.clock && baseMatch.statusDetail.includes(baseMatch.clock))
+        ? baseMatch.statusDetail.replace(baseMatch.clock, shiftedClock)
+        : baseMatch.statusDetail;
+      return {
+        ...baseMatch,
+        clock: shiftedClock,
+        statusDetail,
+        streamDelaySeconds: delaySec,
+        liveClock: rawMatch.clock
+      };
+    }
+
+    // Case 2: targetTime falls within our recorded snapshot history
+    let snapA = history[0];
+    let snapB = history[history.length - 1];
+    for (let i = 0; i < history.length; i++) {
+      if (history[i].timestamp <= targetTime) {
+        snapA = history[i];
+      }
+      if (history[i].timestamp >= targetTime) {
+        snapB = history[i];
+        break;
+      }
+    }
+
+    const baseMatch = snapA.match;
+    let displayedClock = baseMatch.clock;
+
+    if (
+      snapB &&
+      snapB !== snapA &&
+      snapA.period === snapB.period &&
+      snapA.clockSeconds !== null &&
+      snapB.clockSeconds !== null &&
+      snapA.clockSeconds >= snapB.clockSeconds
+    ) {
+      const spanMs = snapB.timestamp - snapA.timestamp;
+      const frac = spanMs > 0 ? Math.min(1, Math.max(0, (targetTime - snapA.timestamp) / spanMs)) : 0;
+      const interpSec = Math.round(snapA.clockSeconds - frac * (snapA.clockSeconds - snapB.clockSeconds));
+      displayedClock = this.formatSecondsToClock(interpSec, maxPeriodSec);
+    }
+
+    const statusDetail = (baseMatch.statusDetail && baseMatch.clock && baseMatch.statusDetail.includes(baseMatch.clock))
+      ? baseMatch.statusDetail.replace(baseMatch.clock, displayedClock)
+      : baseMatch.statusDetail;
+
+    return {
+      ...baseMatch,
+      clock: displayedClock,
+      statusDetail,
+      streamDelaySeconds: delaySec,
+      liveClock: rawMatch.clock
+    };
+  }
+
+  queueOrTriggerCelebration(teamId, scoreEvent, sourceLabel = 'Live ESPN') {
+    if (this.lightService && !this.lightService.isAppRunning()) {
+      return;
+    }
+    if (this.lightService?.currentTeamId && this.lightService.currentTeamId !== teamId) {
+      return;
+    }
+    const team = TEAMS[teamId];
+    const delaySec = this.getStreamDelaySeconds();
+
+    if (delaySec <= 0) {
+      this.lightService.addLog(sourceLabel, 'LIVE_SCORE_DETECTED', {
+        team: team?.name || teamId,
+        delta: scoreEvent.delta,
+        newScore: `${scoreEvent.scoreTeam} - ${scoreEvent.scoreOpponent}`,
+        headline: scoreEvent.summary
+      });
+      this.lightService.triggerCelebration(teamId, scoreEvent);
+      return;
+    }
+
+    const now = Date.now();
+    const item = {
+      id: `${teamId}_${now}_${Math.random().toString(36).slice(2, 6)}`,
+      teamId,
+      scoreEvent,
+      sourceLabel,
+      detectedAt: now,
+      timer: null,
+      fireFn: null
+    };
+
+    const fireFn = () => {
+      this.pendingCelebrations = this.pendingCelebrations.filter(p => p.id !== item.id);
+      this.matches[teamId] = this.getEffectiveMatch(teamId);
+      if (this.onMatchesUpdate) {
+        this.onMatchesUpdate(this.matches);
+      }
+      this.lightService.addLog(sourceLabel, 'LIVE_SCORE_DETECTED', {
+        team: team?.name || teamId,
+        delta: scoreEvent.delta,
+        newScore: `${scoreEvent.scoreTeam} - ${scoreEvent.scoreOpponent}`,
+        headline: scoreEvent.summary,
+        streamSyncDelaySeconds: this.getStreamDelaySeconds()
+      });
+      this.lightService.triggerCelebration(teamId, scoreEvent);
+    };
+
+    item.fireFn = fireFn;
+    item.timer = setTimeout(fireFn, delaySec * 1000);
+    this.pendingCelebrations.push(item);
+  }
+
+  reschedulePendingCelebrations(newDelaySec) {
+    const now = Date.now();
+    const remaining = [];
+    for (const item of this.pendingCelebrations) {
+      if (item.timer) clearTimeout(item.timer);
+      const fireAt = item.detectedAt + newDelaySec * 1000;
+      const waitMs = fireAt - now;
+      if (waitMs <= 0) {
+        try { item.fireFn(); } catch (e) {}
+      } else {
+        item.timer = setTimeout(item.fireFn, waitMs);
+        remaining.push(item);
+      }
+    }
+    this.pendingCelebrations = remaining;
+  }
+
+  cancelInvalidatedCelebrations(teamId, revertedScoreTeam) {
+    const remaining = [];
+    for (const item of this.pendingCelebrations) {
+      if (item.teamId === teamId && item.scoreEvent?.scoreTeam > revertedScoreTeam) {
+        if (item.timer) clearTimeout(item.timer);
+      } else {
+        remaining.push(item);
+      }
+    }
+    this.pendingCelebrations = remaining;
+  }
+
+  processLiveMatchUpdate(teamId, newMatch, sourceLabel = 'Live ESPN') {
+    const team = TEAMS[teamId];
+    const prevRaw = this.rawMatches[teamId] || this.matches[teamId];
+
+    if (prevRaw && prevRaw.hasFetchedRealData && newMatch.isLive) {
+      if (typeof prevRaw.scoreTeam === 'number' && newMatch.scoreTeam > prevRaw.scoreTeam) {
+        const delta = newMatch.scoreTeam - prevRaw.scoreTeam;
+        const sportStr = `${team?.sport || ''} ${team?.league || ''} ${newMatch?.sport || ''} ${newMatch?.league || ''} ${teamId}`.toLowerCase();
+        const isHockey = sportStr.includes('hockey') || sportStr.includes('nhl') || teamId === 'canes';
+        const isFootball = sportStr.includes('football') || sportStr.includes('ncaaf') || sportStr.includes('nfl');
+
+        let scoreType = 'SCORE';
+        if (isHockey) {
+          scoreType = 'GOAL';
+        } else if (isFootball) {
+          scoreType = delta >= 6 ? 'TOUCHDOWN' : (delta === 3 ? 'FIELD GOAL' : (delta === 2 ? 'SAFETY' : (delta === 1 ? 'EXTRA POINT' : 'TOUCHDOWN')));
+        } else {
+          scoreType = delta >= 6 ? 'TOUCHDOWN' : (delta === 3 ? 'FIELD GOAL' : 'GOAL');
+        }
+
+        const scoreEvent = {
+          type: scoreType,
+          player: newMatch.lastEvent?.includes('by') ? newMatch.lastEvent.split('by')[1].trim() : 'Live Play',
+          scoreTeam: newMatch.scoreTeam,
+          scoreOpponent: newMatch.scoreOpponent,
+          summary: newMatch.lastEvent,
+          delta
+        };
+
+        const isChosenTeam = !this.lightService?.currentTeamId || this.lightService.currentTeamId === teamId;
+        const isAppRunning = !this.lightService || this.lightService.isAppRunning();
+
+        if (isAppRunning && isChosenTeam) {
+          this.queueOrTriggerCelebration(teamId, scoreEvent, sourceLabel);
+        } else {
+          this.lightService?.addLog(sourceLabel, 'LIVE_SCORE_DETECTED_MUTED', {
+            team: team?.name || teamId,
+            delta: scoreEvent.delta,
+            newScore: `${scoreEvent.scoreTeam} - ${scoreEvent.scoreOpponent}`,
+            headline: scoreEvent.summary,
+            reason: !isAppRunning
+              ? 'App is not running (web app closed or no team chosen)'
+              : `Team is not the active chosen team (${this.lightService?.currentTeamId})`
+          });
+        }
+      } else if (typeof prevRaw.scoreTeam === 'number' && newMatch.scoreTeam < prevRaw.scoreTeam) {
+        this.cancelInvalidatedCelebrations(teamId, newMatch.scoreTeam);
+      }
+    }
+
+    this.rawMatches[teamId] = newMatch;
+    this.recordMatchSnapshot(teamId, newMatch);
+    const effective = this.getEffectiveMatch(teamId);
+    this.matches[teamId] = effective;
+    return effective;
+  }
+
+  tickStreamSync() {
+    const delaySec = this.getStreamDelaySeconds();
+    if (delaySec <= 0) return;
+
+    let changed = false;
+    for (const teamId of Object.keys(this.rawMatches)) {
+      const raw = this.rawMatches[teamId];
+      if (!raw || (!raw.isLive && raw.gameState !== 'in')) continue;
+      const prevEff = this.matches[teamId];
+      const nextEff = this.getEffectiveMatch(teamId);
+      if (
+        !prevEff ||
+        prevEff.clock !== nextEff.clock ||
+        prevEff.period !== nextEff.period ||
+        prevEff.scoreTeam !== nextEff.scoreTeam ||
+        prevEff.scoreOpponent !== nextEff.scoreOpponent ||
+        prevEff.lastEvent !== nextEff.lastEvent
+      ) {
+        this.matches[teamId] = nextEff;
+        changed = true;
+      }
+    }
+
+    if (changed && this.onMatchesUpdate) {
+      this.onMatchesUpdate(this.matches);
+    }
+  }
+
   getMatch(teamId) {
+    if (this.rawMatches[teamId]) {
+      this.matches[teamId] = this.getEffectiveMatch(teamId);
+    }
     return this.matches[teamId] || null;
   }
 
   getAllMatches() {
+    for (const teamId of Object.keys(this.rawMatches)) {
+      this.matches[teamId] = this.getEffectiveMatch(teamId);
+    }
     return this.matches;
+  }
+
+  // Apply active stream sync state to ticker games so the top ticker never spoils a delayed stream
+  applyStreamSyncToTickerGames(games) {
+    if (!Array.isArray(games)) return [];
+    const delaySec = this.getStreamDelaySeconds();
+    if (delaySec <= 0) return games;
+
+    const syncedByEventId = {};
+    for (const [teamId, match] of Object.entries(this.matches)) {
+      if (match && match.eventId && (match.isLive || match.gameState === 'in')) {
+        syncedByEventId[String(match.eventId)] = { teamId, match: this.getEffectiveMatch(teamId) };
+      }
+    }
+
+    return games.map(g => {
+      const entry = syncedByEventId[String(g.id)];
+      if (!entry) return g;
+      const m = entry.match;
+      const isHome = m.homeAway === 'home';
+      return {
+        ...g,
+        clock: m.clock || g.clock,
+        statusDetail: m.statusDetail || g.statusDetail,
+        homeTeam: {
+          ...g.homeTeam,
+          score: isHome ? m.scoreTeam : m.scoreOpponent
+        },
+        awayTeam: {
+          ...g.awayTeam,
+          score: isHome ? m.scoreOpponent : m.scoreTeam
+        }
+      };
+    });
   }
 
   // Fetch active and upcoming games across sports for the ESPN live score ticker
   async getTickerGames(forceRefresh = false) {
     const now = Date.now();
     if (!forceRefresh && this.tickerCache && (now - (this.tickerCacheTime || 0) < 15000)) {
-      return this.tickerCache;
+      return this.applyStreamSyncToTickerGames(this.tickerCache);
     }
 
     const sportFeeds = [
@@ -152,9 +639,9 @@ export class EspnService {
 
       this.tickerCache = allGames;
       this.tickerCacheTime = now;
-      return allGames;
+      return this.applyStreamSyncToTickerGames(allGames);
     } catch (err) {
-      return this.tickerCache || [];
+      return this.applyStreamSyncToTickerGames(this.tickerCache || []);
     }
   }
 
@@ -175,6 +662,11 @@ export class EspnService {
     this.fastPollingInterval = setInterval(() => {
       this.fastPollLiveGames().catch(() => {});
     }, this.fastIntervalMs);
+
+    // 1-second Stream Sync ticker to advance delayed clocks & score states smoothly
+    this.streamSyncTickInterval = setInterval(() => {
+      this.tickStreamSync();
+    }, 1000);
   }
 
   stopPolling() {
@@ -186,31 +678,40 @@ export class EspnService {
       clearInterval(this.fastPollingInterval);
       this.fastPollingInterval = null;
     }
+    if (this.streamSyncTickInterval) {
+      clearInterval(this.streamSyncTickInterval);
+      this.streamSyncTickInterval = null;
+    }
+    this.cancelAllPendingCelebrations();
+  }
+
+  cancelAllPendingCelebrations() {
+    for (const item of this.pendingCelebrations) {
+      if (item.timer) clearTimeout(item.timer);
+    }
+    this.pendingCelebrations = [];
   }
 
   // Adaptive High-Frequency poller: when any game is LIVE, poll every 3.5s
   async fastPollLiveGames() {
     if (this.isFastPollingActive) return;
 
-    // Check active team and all teams for live games
-    const activeTeamId = this.lightService?.currentTeamId;
-    const targetTeamIds = new Set();
-
-    if (activeTeamId) {
-      const activeMatch = this.matches[activeTeamId];
-      if (activeMatch?.isLive || activeMatch?.gameState === 'in') {
-        targetTeamIds.add(activeTeamId);
-      }
+    // Only fast-poll live games if the app is currently running with an open web app and chosen team
+    if (this.lightService && !this.lightService.isAppRunning()) {
+      return;
     }
 
-    for (const [teamId, match] of Object.entries(this.matches)) {
-      if (match?.isLive || match?.gameState === 'in') {
-        targetTeamIds.add(teamId);
-      }
+    const activeTeamId = this.lightService?.currentTeamId;
+    if (!activeTeamId) return;
+
+    const targetTeamIds = new Set();
+    const activeMatch = this.rawMatches[activeTeamId] || this.matches[activeTeamId];
+    if (activeMatch?.isLive || activeMatch?.gameState === 'in') {
+      targetTeamIds.add(activeTeamId);
     }
 
     if (targetTeamIds.size === 0) {
-      return; // No live games currently in progress
+      return; // No live games currently in progress for chosen team
     }
 
     this.isFastPollingActive = true;
@@ -229,7 +730,7 @@ export class EspnService {
   async fetchLiveGameFast(teamId) {
     const team = TEAMS[teamId];
     if (!team) return null;
-    const prevMatch = this.matches[teamId];
+    const prevMatch = this.rawMatches[teamId] || this.matches[teamId];
     if (!prevMatch) return null;
 
     const eventId = prevMatch.eventId;
@@ -242,11 +743,11 @@ export class EspnService {
       const sumUrl = `https://site.api.espn.com/apis/site/v2/sports/${team.sportPath}/summary?event=${eventId}&_t=${now}`;
       const sumRes = await fetch(sumUrl, { signal: AbortSignal.timeout(3000) });
       if (!sumRes.ok) {
-        return prevMatch;
+        return this.getMatch(teamId);
       }
       const summaryData = await sumRes.json();
       const comp = summaryData?.header?.competitions?.[0];
-      if (!comp) return prevMatch;
+      if (!comp) return this.getMatch(teamId);
 
       const state = comp.status?.type?.state || 'in';
       const isLive = state === 'in';
@@ -326,44 +827,9 @@ export class EspnService {
         lastUpdated: new Date().toISOString()
       };
 
-      // Score Delta Trigger: If game is LIVE and our team score increased, fire Hue lights immediately!
-      if (prevMatch && prevMatch.hasFetchedRealData && newMatch.isLive) {
-        if (typeof prevMatch.scoreTeam === 'number' && newMatch.scoreTeam > prevMatch.scoreTeam) {
-          const delta = newMatch.scoreTeam - prevMatch.scoreTeam;
-          const sportStr = `${team?.sport || ''} ${team?.league || ''} ${newMatch?.sport || ''} ${newMatch?.league || ''} ${teamId}`.toLowerCase();
-          const isHockey = sportStr.includes('hockey') || sportStr.includes('nhl') || teamId === 'canes';
-          const isFootball = sportStr.includes('football') || sportStr.includes('ncaaf') || sportStr.includes('nfl');
-
-          let scoreType = 'SCORE';
-          if (isHockey) {
-            scoreType = 'GOAL';
-          } else if (isFootball) {
-            scoreType = delta >= 6 ? 'TOUCHDOWN' : (delta === 3 ? 'FIELD GOAL' : (delta === 2 ? 'SAFETY' : (delta === 1 ? 'EXTRA POINT' : 'TOUCHDOWN')));
-          } else {
-            scoreType = delta >= 6 ? 'TOUCHDOWN' : (delta === 3 ? 'FIELD GOAL' : 'GOAL');
-          }
-
-          this.lightService.addLog('Live ESPN Fast Poll', 'LIVE_SCORE_DETECTED', {
-            team: team.name,
-            delta,
-            newScore: `${newMatch.scoreTeam} - ${newMatch.scoreOpponent}`,
-            headline: newMatch.lastEvent
-          });
-
-          this.lightService.triggerCelebration(teamId, {
-            type: scoreType,
-            player: newMatch.lastEvent?.includes('by') ? newMatch.lastEvent.split('by')[1].trim() : 'Live Play',
-            scoreTeam: newMatch.scoreTeam,
-            scoreOpponent: newMatch.scoreOpponent,
-            summary: newMatch.lastEvent
-          });
-        }
-      }
-
-      this.matches[teamId] = newMatch;
-      return newMatch;
+      return this.processLiveMatchUpdate(teamId, newMatch, 'Live ESPN Fast Poll');
     } catch (err) {
-      return prevMatch;
+      return this.getMatch(teamId);
     }
   }
 
@@ -382,7 +848,7 @@ export class EspnService {
     const team = TEAMS[teamId];
     if (!team) return null;
 
-    const prevMatch = this.matches[teamId];
+    const prevMatch = this.rawMatches[teamId] || this.matches[teamId];
 
     try {
       let event = null;
@@ -701,43 +1167,9 @@ export class EspnService {
         lastUpdated: new Date().toISOString()
       };
 
-      // Score Delta Trigger: If game is LIVE and team score increased, fire Hue lights!
-      if (prevMatch && prevMatch.hasFetchedRealData && newMatch.isLive) {
-        if (typeof prevMatch.scoreTeam === 'number' && newMatch.scoreTeam > prevMatch.scoreTeam) {
-          const delta = newMatch.scoreTeam - prevMatch.scoreTeam;
-          const sportStr = `${team?.sport || ''} ${team?.league || ''} ${newMatch?.sport || ''} ${newMatch?.league || ''} ${teamId}`.toLowerCase();
-          const isHockey = sportStr.includes('hockey') || sportStr.includes('nhl') || teamId === 'canes';
-          const isFootball = sportStr.includes('football') || sportStr.includes('ncaaf') || sportStr.includes('nfl');
-
-          let scoreType = 'SCORE';
-          if (isHockey) {
-            scoreType = 'GOAL';
-          } else if (isFootball) {
-            scoreType = delta >= 6 ? 'TOUCHDOWN' : (delta === 3 ? 'FIELD GOAL' : (delta === 2 ? 'SAFETY' : (delta === 1 ? 'EXTRA POINT' : 'TOUCHDOWN')));
-          } else {
-            scoreType = delta >= 6 ? 'TOUCHDOWN' : (delta === 3 ? 'FIELD GOAL' : 'GOAL');
-          }
-
-          this.lightService.addLog('Live ESPN', 'LIVE_SCORE_DETECTED', {
-            team: team.name,
-            delta,
-            newScore: `${newMatch.scoreTeam} - ${newMatch.scoreOpponent}`,
-            headline: newMatch.lastEvent
-          });
-          this.lightService.triggerCelebration(teamId, {
-            type: scoreType,
-            player: newMatch.lastEvent?.includes('by') ? newMatch.lastEvent.split('by')[1].trim() : 'Live Play',
-            scoreTeam: newMatch.scoreTeam,
-            scoreOpponent: newMatch.scoreOpponent,
-            summary: newMatch.lastEvent
-          });
-        }
-      }
-
-      this.matches[teamId] = newMatch;
-      return newMatch;
+      return this.processLiveMatchUpdate(teamId, newMatch, 'Live ESPN');
     } catch (err) {
-      return prevMatch;
+      return this.getMatch(teamId);
     }
   }
 
@@ -760,7 +1192,7 @@ export class EspnService {
       matchedKey = this.lightService.currentTeamId;
     }
 
-    const match = this.matches[matchedKey];
+    const match = this.rawMatches[matchedKey] || this.matches[matchedKey];
     const prevScore = match.scoreTeam;
     const eventType = payload.event || payload.type || 'SCORE';
     const player = payload.player || payload.scorer || 'Team Play';
@@ -787,6 +1219,9 @@ export class EspnService {
     match.winProbability = this.calculateLiveWinProbability(match);
     match.lastUpdated = new Date().toISOString();
 
+    this.rawMatches[matchedKey] = match;
+    this.recordMatchSnapshot(matchedKey, match);
+
     const scoreIncreased = match.scoreTeam > prevScore;
 
     this.lightService.addLog('Webhook', 'INBOUND_WEBHOOK_RECEIVED', {
@@ -799,20 +1234,35 @@ export class EspnService {
     });
 
     if (scoreIncreased) {
-      this.lightService.triggerCelebration(matchedKey, {
-        type: eventType,
-        player,
-        scoreTeam: match.scoreTeam,
-        scoreOpponent: match.scoreOpponent,
-        summary: match.lastEvent
-      });
+      const delaySec = payload.respectStreamDelay ? this.getStreamDelaySeconds() : 0;
+      if (delaySec > 0) {
+        this.queueOrTriggerCelebration(matchedKey, {
+          type: eventType,
+          player,
+          scoreTeam: match.scoreTeam,
+          scoreOpponent: match.scoreOpponent,
+          summary: match.lastEvent,
+          delta: match.scoreTeam - prevScore
+        }, 'Webhook');
+      } else {
+        this.matches[matchedKey] = match;
+        this.lightService.triggerCelebration(matchedKey, {
+          type: eventType,
+          player,
+          scoreTeam: match.scoreTeam,
+          scoreOpponent: match.scoreOpponent,
+          summary: match.lastEvent
+        });
+      }
+    } else {
+      this.matches[matchedKey] = match;
     }
 
     return {
       success: true,
       teamId: matchedKey,
       scoreIncreased,
-      match
+      match: this.matches[matchedKey]
     };
   }
 
@@ -833,7 +1283,7 @@ export class EspnService {
 
   // Manual simulator controls
   simulateScore(teamId, options = {}) {
-    const match = this.matches[teamId];
+    const match = this.rawMatches[teamId] || this.matches[teamId];
     if (!match) return null;
 
     const team = TEAMS[teamId];
@@ -851,6 +1301,17 @@ export class EspnService {
     match.lastEvent = `${eventName}: ${player} (+${points} pts)`;
     match.winProbability = this.calculateLiveWinProbability(match);
     match.lastUpdated = new Date().toISOString();
+
+    this.rawMatches[teamId] = match;
+    this.matches[teamId] = match;
+    this.matchHistory[teamId] = [{
+      timestamp: Date.now(),
+      clockSeconds: this.parseClockToSeconds(match.clock),
+      period: match.period,
+      scoreTeam: match.scoreTeam,
+      scoreOpponent: match.scoreOpponent,
+      match: JSON.parse(JSON.stringify(match))
+    }];
 
     this.lightService.addLog('Simulator', 'SIMULATED_SCORE', {
       team: match.teamName,
@@ -872,7 +1333,7 @@ export class EspnService {
   }
 
   simulateOpponentScore(teamId) {
-    const match = this.matches[teamId];
+    const match = this.rawMatches[teamId] || this.matches[teamId];
     if (!match) return null;
 
     const team = TEAMS[teamId];
@@ -886,6 +1347,17 @@ export class EspnService {
     match.lastEvent = `OPPONENT SCORE (+${points} pts)`;
     match.winProbability = this.calculateLiveWinProbability(match);
     match.lastUpdated = new Date().toISOString();
+
+    this.rawMatches[teamId] = match;
+    this.matches[teamId] = match;
+    this.matchHistory[teamId] = [{
+      timestamp: Date.now(),
+      clockSeconds: this.parseClockToSeconds(match.clock),
+      period: match.period,
+      scoreTeam: match.scoreTeam,
+      scoreOpponent: match.scoreOpponent,
+      match: JSON.parse(JSON.stringify(match))
+    }];
 
     this.lightService.addLog('Simulator', 'OPPONENT_SCORE', {
       team: match.teamName,
@@ -901,8 +1373,8 @@ export class EspnService {
   resetMatch(teamId) {
     const team = TEAMS[teamId];
     if (!team) return null;
-    const prev = this.matches[teamId];
-    this.matches[teamId] = {
+    const prev = this.rawMatches[teamId] || this.matches[teamId];
+    const resetObj = {
       teamId,
       teamName: team.name,
       teamShort: team.short,
@@ -922,6 +1394,9 @@ export class EspnService {
       isLive: false,
       lastUpdated: new Date().toISOString()
     };
+    this.matches[teamId] = resetObj;
+    this.rawMatches[teamId] = JSON.parse(JSON.stringify(resetObj));
+    this.matchHistory[teamId] = [];
     // Trigger real refresh
     this.fetchTeamGame(teamId).catch(() => {});
     this.lightService.setAmbientLighting(teamId);

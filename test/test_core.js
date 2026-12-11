@@ -416,8 +416,161 @@ test7Service.updateConfig({ general: { systemEnabled: true } });
 assert.strictEqual(test7Service.isSystemActive(), true, 'System re-armed to Active');
 console.log('  ✅ Master system toggle cycle verified: Active ➔ Standby ➔ Active');
 
+// 7f: Inbound score webhook during Standby mode updates stats silently with zero light flashing
+test7Service.updateConfig({ general: { systemEnabled: false } });
+const standbyEspnService = new EspnService(test7Service);
+const prevCanesScore = standbyEspnService.getMatch('canes').scoreTeam;
+const standbyWebhookRes = standbyEspnService.handleGenericScoreWebhook({
+  team: 'canes',
+  event: 'GOAL',
+  player: 'Martin Necas',
+  scoreTeam: prevCanesScore + 1,
+  scoreOpponent: 1
+});
+assert.strictEqual(standbyWebhookRes.success, true);
+assert.strictEqual(standbyEspnService.getMatch('canes').scoreTeam, prevCanesScore + 1, 'Score updated in background');
+assert.strictEqual(test7Service.currentMode, 'ambient', 'Lights remained in ambient mode without celebration strobe');
+console.log('  ✅ Standby webhook safety verified: scores update silently with zero light flashing');
+
+// 7g: Config deep merge preserves existing general options when toggling systemEnabled
+test7Service.updateConfig({ general: { celebrationDurationSeconds: 25, activeTeam: 'canes' } });
+test7Service.updateConfig({ general: { systemEnabled: true } });
+assert.strictEqual(test7Service.config.general.celebrationDurationSeconds, 25, 'celebrationDurationSeconds preserved');
+assert.strictEqual(test7Service.config.general.activeTeam, 'canes', 'activeTeam preserved');
+assert.strictEqual(test7Service.isSystemActive(), true, 'systemEnabled set to true');
+console.log('  ✅ Config deep merge verified: other general settings preserved when toggling');
+
+// Test 8: Live Stream Sync Engine (TV Clock Sync & Delayed Celebrations)
+console.log('▶ Test 8: Live Stream Sync Engine (TV Clock 4:31 vs ESPN 3:35)');
+const syncLightService = new LightService(DEFAULT_USER_CONFIG);
+const syncEspnService = new EspnService(syncLightService);
+syncEspnService.stopPolling();
+
+// Set live ESPN state for Hurricanes at 3:35 remaining in 3rd Period
+const liveCanesMatch = {
+  ...syncEspnService.getMatch('canes'),
+  hasFetchedRealData: true,
+  isLive: true,
+  status: 'LIVE',
+  gameState: 'in',
+  period: 'Period 3',
+  clock: '3:35',
+  statusDetail: '3:35 - 3rd Period',
+  scoreTeam: 3,
+  scoreOpponent: 2
+};
+syncEspnService.processLiveMatchUpdate('canes', liveCanesMatch, 'Test ESPN');
+
+// Sync to user's live stream at 4:31 remaining
+const syncRes = syncEspnService.syncByTvClock('canes', '4:31');
+assert.strictEqual(syncRes.success, true, 'syncByTvClock succeeded');
+assert.strictEqual(syncRes.streamDelaySeconds, 56, '4:31 (271s) vs 3:35 (215s) calculates exact 56s stream delay');
+assert.strictEqual(syncRes.match.clock, '4:31', 'Scoreboard clock immediately synced to 4:31');
+assert.strictEqual(syncRes.match.liveClock, '3:35', 'Tracks underlying ESPN liveClock at 3:35');
+
+// Now simulate a live ESPN goal arriving while 56s stream delay is active
+const liveGoalMatch = {
+  ...liveCanesMatch,
+  clock: '3:20',
+  statusDetail: '3:20 - 3rd Period',
+  scoreTeam: 4,
+  lastEvent: 'GOAL: Sebastian Aho Wrist Shot'
+};
+const delayedView = syncEspnService.processLiveMatchUpdate('canes', liveGoalMatch, 'Test ESPN');
+assert.strictEqual(delayedView.scoreTeam, 3, 'Delayed scoreboard hides new goal until stream catches up (no spoilers)');
+assert.strictEqual(syncLightService.currentMode, 'ambient', 'Hue celebration held in queue while stream is 56s behind');
+assert.strictEqual(syncEspnService.pendingCelebrations.length, 1, 'Goal celebration queued in pendingCelebrations');
+
+// Fast-forward / reset delay to 0s -> queued celebration fires immediately and score updates to 4
+syncEspnService.setStreamDelaySeconds(0);
+assert.strictEqual(syncEspnService.pendingCelebrations.length, 0, 'Queued celebration flushed when stream catches up');
+assert.strictEqual(syncLightService.currentMode, 'celebration', 'Hue celebration triggered once stream delay elapsed');
+assert.strictEqual(syncEspnService.getMatch('canes').scoreTeam, 4, 'Scoreboard now displays new goal score 4');
+await syncLightService.endCelebration();
+console.log('  ✅ Stream Sync verified: 4:31 vs 3:35 -> 56s delay, spoiler-free scoreboard buffer & synced Hue celebration!');
+
+// Test 9: Web App Connection & Chosen Team Lifecycle Guard
+console.log('▶ Test 9: Web App Connection & Chosen Team Lifecycle Guard');
+const lifecycleLightService = new LightService({
+  ...DEFAULT_USER_CONFIG,
+  general: { ...DEFAULT_USER_CONFIG.general, activeTeam: null }
+});
+const lifecycleEspnService = new EspnService(lifecycleLightService);
+lifecycleEspnService.stopPolling();
+
+// Enable web app requirement as done in server.js
+lifecycleLightService.enableWebAppRequirement(true);
+
+// 9a: Fresh server start with 0 clients and no team chosen -> app is NOT running
+assert.strictEqual(lifecycleLightService.hasOpenWebApp(), false, '0 clients means web app is not open');
+assert.strictEqual(lifecycleLightService.isAppRunning(), false, 'App is NOT running when web app is closed');
+assert.strictEqual(lifecycleLightService.currentMode, 'standby', 'Mode is standby');
+
+// Celebration attempt when web app is closed must be bypassed
+const closedBypass = await lifecycleLightService.triggerCelebration('canes', { type: 'GOAL' });
+assert.strictEqual(closedBypass.bypassed, true, 'Celebration bypassed when web app is closed');
+assert.strictEqual(closedBypass.reason, 'app_not_running');
+console.log('  ✅ Celebrations safely blocked when web app is closed');
+
+// 9b: Web app opens (1 client connects), but user has NOT chosen a team yet
+lifecycleLightService.setWebClientsCount(1);
+assert.strictEqual(lifecycleLightService.hasOpenWebApp(), true, 'Web app detected as open');
+assert.strictEqual(lifecycleLightService.currentTeamId, null, 'No team chosen yet');
+assert.strictEqual(lifecycleLightService.isAppRunning(), false, 'App is NOT running until a team is chosen');
+
+const noTeamBypass = await lifecycleLightService.triggerCelebration('canes', { type: 'GOAL' });
+assert.strictEqual(noTeamBypass.bypassed, true, 'Celebration bypassed when no team is chosen');
+console.log('  ✅ Celebrations safely blocked when web app is open but no team is chosen');
+
+// 9c: User chooses a team in the web app -> NOW the app runs!
+await lifecycleLightService.selectTeam('canes', false);
+assert.strictEqual(lifecycleLightService.currentTeamId, 'canes', 'Canes selected as active team');
+assert.strictEqual(lifecycleLightService.isAppRunning(), true, 'App is NOW RUNNING (web app open + team chosen)');
+assert.strictEqual(lifecycleLightService.currentMode, 'ambient', 'Ambient mode active for Canes');
+
+// 9d: Background ESPN live update for an unselected team (e.g. Wolfpack) must NOT celebrate
+const lifecycleWolfpackMatch = {
+  ...lifecycleEspnService.getMatch('wolfpack'),
+  hasFetchedRealData: true,
+  isLive: true,
+  scoreTeam: 14,
+  scoreOpponent: 7,
+  lastEvent: 'TOUCHDOWN: KC Concepcion 45 yd pass'
+};
+lifecycleEspnService.rawMatches.wolfpack = { ...lifecycleWolfpackMatch, scoreTeam: 7 };
+lifecycleEspnService.processLiveMatchUpdate('wolfpack', lifecycleWolfpackMatch, 'Test Live ESPN');
+assert.strictEqual(lifecycleLightService.currentMode, 'ambient', 'Wolfpack score did NOT trigger celebration because user chose Canes');
+console.log('  ✅ Non-chosen team scores update scoreboard quietly without flashing lights');
+
+// 9e: Live score for the CHOSEN team triggers celebration!
+const lifecycleCanesMatch = {
+  ...lifecycleEspnService.getMatch('canes'),
+  hasFetchedRealData: true,
+  isLive: true,
+  scoreTeam: 3,
+  scoreOpponent: 1,
+  lastEvent: 'GOAL: Sebastian Aho Wrist Shot'
+};
+lifecycleEspnService.rawMatches.canes = { ...lifecycleCanesMatch, scoreTeam: 2 };
+lifecycleEspnService.processLiveMatchUpdate('canes', lifecycleCanesMatch, 'Test Live ESPN');
+assert.strictEqual(lifecycleLightService.currentMode, 'celebration', 'Canes goal triggered celebration for chosen team!');
+console.log('  ✅ Chosen team goal triggers celebration as expected');
+
+// 9f: User closes the web app (0 clients) -> celebrations halt immediately and app disarms
+await lifecycleLightService.handleWebAppClosed();
+assert.strictEqual(lifecycleLightService.currentMode, 'standby', 'App returned to standby upon web app close');
+assert.strictEqual(lifecycleLightService.currentTeamId, null, 'Active team disarmed upon web app close');
+assert.strictEqual(lifecycleLightService.isAppRunning(), false, 'App is no longer running');
+console.log('  ✅ Web app close immediately halts celebrations, restores lights, and disarms app');
+
+lifecycleLightService.enableWebAppRequirement(false);
+lifecycleEspnService.stopPolling();
+
+standbyEspnService.stopPolling();
 espnService.stopPolling();
+syncEspnService.stopPolling();
 
 console.log('\n🎉 ALL TESTS PASSED! Game Day Lights core engine is verified and ready.\n');
 process.exit(0);
+
 

@@ -71,18 +71,25 @@
 
       <!-- Right: Action Buttons & Controls -->
       <div class="header-controls">
+        <!-- Overall App Power Toggle (Turn App ON/OFF to control light flashing) -->
+        <button id="btn-master-system-toggle" class="header-pill-btn btn-master-toggle system-standby" title="Choose a team below to arm lights">
+          <span class="system-power-icon" id="system-power-icon">⏻</span>
+          <span class="btn-text-wrap">App: <strong id="master-system-label">STANDBY</strong></span>
+        </button>
+
         <!-- Armed Dropdown Pill -->
-        <div class="armed-dropdown-pill" id="system-status-indicator" title="Click to select armed team">
-          <span class="armed-dot pulsing" id="armed-status-dot"></span>
-          <span class="armed-text">Lights Armed: <strong id="armed-team-title">Carolina Hurricanes</strong></span>
+        <div class="armed-dropdown-pill system-standby" id="system-status-indicator" title="Click to select armed team">
+          <span class="armed-dot" id="armed-status-dot"></span>
+          <span class="armed-text"><span id="armed-prefix-label">App Ready:</span> <strong id="armed-team-title">Choose a Team</strong></span>
           <span class="armed-caret">▼</span>
           <select id="armed-team-select" class="armed-hidden-select" aria-label="Arm Team for Smart Lights">
+            <option value="">-- Choose Team to Arm --</option>
             <option value="canes">Carolina Hurricanes</option>
             <option value="wolfpack">NC State Wolfpack</option>
             <option value="vikings">Minnesota Vikings</option>
             <option value="vols">Tennessee Volunteers</option>
           </select>
-          <span id="status-label" style="display: none;">Lights Armed: Carolina Hurricanes</span>
+          <span id="status-label" style="display: none;">App Ready: Choose a Team</span>
         </div>
 
         <!-- Sound Toggle Button -->
@@ -104,10 +111,6 @@
           <span class="btn-icon">⚙</span>
         </button>
 
-        <!-- Hidden master system button to preserve event listener & state in app.js -->
-        <button id="btn-master-system-toggle" style="display:none;" class="system-active">
-          <span id="master-system-label">System Active</span>
-        </button>
         <button id="btn-quick-celebrate" style="display:none;">Test Goal</button>
         <span id="header-bulb-indicator" style="display:none;"></span>
       </div>
@@ -115,11 +118,59 @@
 
     <!-- Main Content -->
     <main class="main-content">
-      <!-- Section 1: Team Selection Cards (4 Columns) -->
-      <section class="section-team-cards">
+      <!-- App Standby Banner (Shown when App is OFF so user knows light flashing is paused) -->
+      <div id="app-standby-banner" class="app-standby-banner hidden">
+        <div class="standby-banner-content">
+          <div class="standby-banner-left">
+            <span class="standby-icon">⏸️</span>
+            <div class="standby-text">
+              <span class="standby-title">Game Day Lights is OFF</span>
+              <span class="standby-desc">Flashing celebrations are paused so your lights stay normal while you are not watching the game.</span>
+            </div>
+          </div>
+          <button id="btn-banner-turn-on" class="btn-standby-turn-on" type="button" title="Turn Game Day Lights back ON">
+            <span>⏻ Turn App ON</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Smart Lighting Mode Navigation Bar -->
+      <nav class="mode-navigation-bar" aria-label="Smart Lighting Mode Navigation">
+        <div class="mode-tabs-container">
+          <button type="button" class="mode-tab-btn active" data-mode="gameday" id="mode-tab-gameday">
+            <span class="mode-icon">🏒</span>
+            <span class="mode-label">Game Day</span>
+          </button>
+          <button type="button" class="mode-tab-btn" data-mode="halloween" id="mode-tab-halloween">
+            <span class="mode-icon">🎃</span>
+            <span class="mode-label">Halloween</span>
+          </button>
+          <button type="button" class="mode-tab-btn" data-mode="christmas" id="mode-tab-christmas">
+            <span class="mode-icon">🎄</span>
+            <span class="mode-label">Christmas</span>
+          </button>
+          <button type="button" class="mode-tab-btn" data-mode="candlelight" id="mode-tab-candlelight">
+            <span class="mode-icon">🕯️</span>
+            <span class="mode-label">Candlelight</span>
+          </button>
+          <button type="button" class="mode-tab-btn" data-mode="party" id="mode-tab-party">
+            <span class="mode-icon">🎉</span>
+            <span class="mode-label">Party & Strobes</span>
+          </button>
+          <button type="button" class="mode-tab-btn" data-mode="music_sync" id="mode-tab-music_sync">
+            <span class="mode-icon">🎵</span>
+            <span class="mode-label">Sonos Music Sync</span>
+          </button>
+        </div>
+      </nav>
+
+      <!-- Mode Panel 1: Game Day Lights -->
+      <div id="panel-gameday" class="mode-panel active">
+        <!-- Section 1: Team Selection Cards (4 Columns) -->
+        <section class="section-team-cards">
         <div class="teams-grid" id="teams-grid">
           <!-- Carolina Hurricanes Card -->
-          <div class="team-card active" data-team="canes" id="card-canes">
+          <div class="team-card" data-team="canes" id="card-canes">
             <div class="card-active-pill">
               <span class="radio-symbol">◎</span> ACTIVE
             </div>
@@ -276,6 +327,7 @@
             <!-- Center: Digital Clock & Win Probability Label -->
             <div class="score-center-box">
               <div class="scoreboard-digital-clock" id="match-period-clock">14:36</div>
+              <span class="clock-sync-status-pill hidden" id="clock-sync-status-pill" title="Stream Sync Delay Active">📺 SYNCED</span>
               <span class="win-prob-title-text">WIN PROBABILITY</span>
             </div>
 
@@ -321,6 +373,41 @@
             </div>
           </div>
 
+          <!-- Live Stream Sync Bar (Sync TV/Stream Clock with App & Smart Lights) -->
+          <div class="stream-sync-bar" id="stream-sync-bar">
+            <div class="stream-sync-header-row">
+              <div class="stream-sync-title-wrap">
+                <span class="stream-sync-icon">📺</span>
+                <span class="stream-sync-title">STREAM SYNC</span>
+                <span class="stream-sync-badge" id="stream-sync-badge">LIVE (0s)</span>
+                <span class="stream-sync-live-ref" id="stream-sync-live-ref"></span>
+              </div>
+              <div class="stream-sync-controls-wrap">
+                <!-- Sync by TV Clock Input -->
+                <div class="stream-clock-input-group">
+                  <label for="stream-clock-input" class="stream-clock-label">My Stream Clock:</label>
+                  <input type="text" id="stream-clock-input" class="stream-clock-input" placeholder="e.g. 4:31" maxlength="7" aria-label="Enter time remaining on your stream (MM:SS)">
+                  <button type="button" id="btn-stream-clock-sync" class="btn-stream-sync-action" title="Calculate exact delay from your TV/stream clock">
+                    ⚡ Sync Clock
+                  </button>
+                </div>
+
+                <!-- Fine-Tune Delay Nudge Buttons -->
+                <div class="stream-delay-nudge-group">
+                  <button type="button" class="btn-sync-nudge" data-delay-delta="-10" title="Subtract 10s delay">-10s</button>
+                  <button type="button" class="btn-sync-nudge" data-delay-delta="-5" title="Subtract 5s delay">-5s</button>
+                  <button type="button" class="btn-sync-nudge" data-delay-delta="-1" title="Subtract 1s delay">-1s</button>
+                  <span class="stream-delay-readout" id="stream-delay-readout" title="Current stream delay in seconds">0s</span>
+                  <button type="button" class="btn-sync-nudge" data-delay-delta="1" title="Add 1s delay">+1s</button>
+                  <button type="button" class="btn-sync-nudge" data-delay-delta="5" title="Add 5s delay">+5s</button>
+                  <button type="button" class="btn-sync-nudge" data-delay-delta="10" title="Add 10s delay">+10s</button>
+                  <button type="button" id="btn-stream-sync-reset" class="btn-sync-reset" title="Reset to real-time live feed (0s delay)">Live (0s)</button>
+                </div>
+              </div>
+            </div>
+            <div class="stream-sync-feedback hidden" id="stream-sync-feedback"></div>
+          </div>
+
           <!-- Hidden utility badges to preserve all app.js references -->
           <div style="display: none;">
             <span id="match-league-badge">NHL</span>
@@ -352,6 +439,718 @@
           <div class="simulator-legend-label">SIMULATOR CONTROLS</div>
         </div>
       </section>
+      </div><!-- End #panel-gameday -->
+
+      <!-- Mode Panel 2: Halloween Smart Lights -->
+      <div id="panel-halloween" class="mode-panel hidden">
+        <div class="holiday-panel-header halloween-theme">
+          <div class="holiday-title-group">
+            <span class="holiday-icon">🎃</span>
+            <div>
+              <h2 class="holiday-panel-title">Halloween Smart Lights</h2>
+              <p class="holiday-panel-desc">Spooky orange & mystic purple atmosphere, thunderstorm lightning, and haunted soundscapes</p>
+            </div>
+          </div>
+          <div class="holiday-quick-actions">
+            <button type="button" id="btn-halloween-strike" class="btn-holiday-action btn-spooky-action" title="Trigger instant multi-stroke lightning flash">
+              <span>⚡ Lightning Strike</span>
+            </button>
+            <button type="button" id="btn-halloween-power" class="btn-holiday-toggle" title="Toggle Halloween Lights">
+              <span>⏻ Start Scene</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Halloween Effects Grid -->
+        <div class="effects-grid">
+          <div class="effect-card active" data-halloween-effect="fade">
+            <div class="effect-preview-swatch halloween-fade-swatch"></div>
+            <div class="effect-info">
+              <h4 class="effect-name">Orange & Purple Sweep</h4>
+              <p class="effect-desc">Continuous smooth gradient flow across spooky orange and mystic purple</p>
+            </div>
+          </div>
+          <div class="effect-card" data-halloween-effect="lightning">
+            <div class="effect-preview-swatch halloween-lightning-swatch"></div>
+            <div class="effect-info">
+              <h4 class="effect-name">Thunderstorm & Lightning</h4>
+              <p class="effect-desc">Eerie ambient glow punctuated by unpredictable multi-stroke lightning</p>
+            </div>
+          </div>
+          <div class="effect-card" data-halloween-effect="alternate">
+            <div class="effect-preview-swatch halloween-alternate-swatch"></div>
+            <div class="effect-info">
+              <h4 class="effect-name">Haunted Room Swap</h4>
+              <p class="effect-desc">Two halves of the room alternate between orange and purple</p>
+            </div>
+          </div>
+          <div class="effect-card" data-halloween-effect="flicker">
+            <div class="effect-preview-swatch halloween-flicker-swatch"></div>
+            <div class="effect-info">
+              <h4 class="effect-name">Jack-o'-Lantern Flicker</h4>
+              <p class="effect-desc">Organic candle flutter simulation in glowing pumpkin amber</p>
+            </div>
+          </div>
+          <div class="effect-card" data-halloween-effect="pulse">
+            <div class="effect-preview-swatch halloween-pulse-swatch"></div>
+            <div class="effect-info">
+              <h4 class="effect-name">Phantom Breath</h4>
+              <p class="effect-desc">Slow, hypnotic breathing pulse of blood red and deep violet</p>
+            </div>
+          </div>
+          <div class="effect-card" data-halloween-effect="music_sync">
+            <div class="effect-preview-swatch halloween-music-swatch"></div>
+            <div class="effect-info">
+              <h4 class="effect-name">Halloween Beat Pump</h4>
+              <p class="effect-desc">Lights rhythmically pulse to the downbeats of Halloween music</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Halloween Controls: Speed & Lightning Slider -->
+        <div class="holiday-controls-bar">
+          <div class="ctrl-slider-group">
+            <div class="slider-label-row">
+              <span class="ctrl-label">CYCLE DURATION</span>
+              <span class="ctrl-val" id="halloween-speed-val">8s</span>
+            </div>
+            <input type="range" id="halloween-speed-slider" min="2" max="24" value="8" class="hue-range-slider">
+          </div>
+          <div class="ctrl-slider-group">
+            <div class="slider-label-row">
+              <span class="ctrl-label">LIGHTNING FREQUENCY</span>
+              <span class="ctrl-val" id="halloween-freq-val">Every ~8s</span>
+            </div>
+            <input type="range" id="halloween-freq-slider" min="4" max="20" value="8" class="hue-range-slider">
+          </div>
+        </div>
+
+        <!-- Target Smart Lights & Zones Control (Inside & Outside) -->
+        <div class="halloween-lights-section" id="halloween-lights-section">
+          <div class="halloween-lights-header">
+            <div class="lights-header-info">
+              <div class="lights-header-title-row">
+                <span class="lights-header-icon">💡</span>
+                <h3>Target Smart Lights & Zones</h3>
+                <span class="lights-count-badge" id="halloween-lights-count-badge">Loading lights...</span>
+              </div>
+              <p class="lights-header-desc">
+                Select lights for Halloween scenes. Includes Philips Hue pool patio flowerbeds, front spotlights, living room lamps, and Homebridge color smart lights.
+              </p>
+            </div>
+            <div class="lights-header-actions">
+              <button type="button" id="btn-refresh-smart-lights" class="btn-holiday-action btn-sm" title="Re-scan smart lights and Homebridge accessories">
+                <span>🔄 Scan Lights</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Zone Quick-Select Preset Pills -->
+          <div class="zone-presets-bar">
+            <span class="zone-presets-label">QUICK ZONES:</span>
+              <button type="button" class="zone-pill-btn active" data-zone-preset="all">
+                <span>🎃 Whole Home (All Inside & Outside)</span>
+              </button>
+              <button type="button" class="zone-pill-btn" data-zone-preset="outside">
+                <span>🌲 Outside Only (Front & Pool)</span>
+              </button>
+              <button type="button" class="zone-pill-btn" data-zone-preset="inside">
+                <span>🏡 Inside (All Rooms)</span>
+              </button>
+              <button type="button" class="zone-pill-btn" data-zone-preset="pool_flowerbeds">
+                <span>🌺 Pool Flowerbeds</span>
+              </button>
+              <button type="button" class="zone-pill-btn" data-zone-preset="front_house">
+                <span>🔦 Front Spotlights</span>
+              </button>
+              <button type="button" class="zone-pill-btn" data-zone-preset="bens_office">
+                <span>💼 Ben’s Office</span>
+              </button>
+              <button type="button" class="zone-pill-btn" data-zone-preset="bonus_room">
+                <span>🎮 Bonus Room</span>
+              </button>
+              <button type="button" class="zone-pill-btn" data-zone-preset="kitchen">
+                <span>🍳 Kitchen</span>
+              </button>
+              <button type="button" class="zone-pill-btn" data-zone-preset="playroom">
+                <span>🧸 Playroom</span>
+              </button>
+              <button type="button" class="zone-pill-btn" data-zone-preset="lindsays_office">
+                <span>💻 Lindsay’s Office</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Discovered Lights Grid Container -->
+          <div class="smart-lights-zones-container" id="halloween-smart-lights-container">
+            <div class="lights-zone-column outside-zone-column">
+              <div class="zone-col-header">
+                <div class="zone-col-title">
+                  <span class="zone-col-icon">🌲</span>
+                  <h4>OUTSIDE LIGHTS (<span id="outside-lights-count">0</span>)</h4>
+                </div>
+                <div class="zone-col-actions">
+                  <button type="button" class="btn-zone-toggle" id="btn-toggle-outside-all">Select All Outside</button>
+                </div>
+              </div>
+              <div class="lights-cards-list" id="outside-lights-list">
+                <!-- Outside light cards populated dynamically -->
+              </div>
+            </div>
+
+            <div class="lights-zone-column inside-zone-column">
+              <div class="zone-col-header">
+                <div class="zone-col-title">
+                  <span class="zone-col-icon">🏡</span>
+                  <h4>INSIDE LIGHTS (<span id="inside-lights-count">0</span>)</h4>
+                </div>
+                <div class="zone-col-actions">
+                  <button type="button" class="btn-zone-toggle" id="btn-toggle-inside-all">Select All Inside</button>
+                </div>
+              </div>
+              <div class="lights-cards-list" id="inside-lights-list">
+                <!-- Inside light cards populated dynamically -->
+              </div>
+            </div>
+          </div>
+
+          <!-- Active Selection Summary Bar -->
+          <div class="lights-selection-summary-bar">
+            <div class="selection-summary-text">
+              <span class="summary-label">ACTIVE TARGETS:</span>
+              <strong id="halloween-active-targets-summary">All Inside & Outside Lights Armed</strong>
+            </div>
+            <div class="selection-summary-badges" id="halloween-selection-badges">
+              <span class="badge-zone-pill outside-badge">🌺 Pool Flowerbeds (13-16)</span>
+              <span class="badge-zone-pill outside-badge">🏡 Front Spotlights (17-19)</span>
+              <span class="badge-zone-pill inside-badge">🛋️ Living Room (1-8)</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Sonos Halloween Radio Stations & Per-Room Controls -->
+        <div class="sonos-holiday-section">
+          <div class="sonos-section-header">
+            <div class="sonos-title-wrap">
+              <span class="sonos-badge-icon">🎃</span>
+              <div>
+                <h3>Sonos Multi-Room Halloween Audio & Controls</h3>
+                <p class="sonos-desc">Select target Sonos rooms, adjust each room's volume independently, and control playback</p>
+              </div>
+            </div>
+            <div class="sonos-header-actions">
+              <button type="button" class="btn-sonos-discover-inline" title="Re-scan Sonos speakers on network">🔍 Refresh Speakers</button>
+            </div>
+          </div>
+
+          <!-- Per-Room Selection, Mute & Individual Volume Sliders -->
+          <div class="sonos-per-room-panel">
+            <div class="per-room-panel-header">
+              <span class="ctrl-label">SONOS ROOMS & INDIVIDUAL VOLUME CONTROLS</span>
+              <span class="per-room-hint">Check rooms to group for playback · Adjust each room's volume (0–100%)</span>
+            </div>
+            <div class="sonos-rooms-volume-grid" id="halloween-sonos-rooms-grid" data-sonos-room-grid="halloween">
+              <!-- Populated dynamically with Living Room Sonos, Patio, Move Speaker, Workout Room -->
+            </div>
+          </div>
+
+          <div class="stations-grid" id="halloween-stations-grid">
+            <div class="station-card active" data-station="halloween_dark_ambient">
+              <div class="station-icon">👻</div>
+              <div class="station-meta">
+                <strong class="station-name">SomaFM: Drone Zone (Haunted Crypt)</strong>
+                <span class="station-vibe">Deep, chilling atmospheric soundscapes (72 BPM)</span>
+              </div>
+              <button type="button" class="btn-station-play" data-station-id="halloween_dark_ambient">▶ Play</button>
+            </div>
+            <div class="station-card" data-station="halloween_darksynth">
+              <div class="station-icon">🎹</div>
+              <div class="station-meta">
+                <strong class="station-name">Nightride FM: Horror Synthwave</strong>
+                <span class="station-vibe">Retro 80s John Carpenter-style analog synthwave (112 BPM)</span>
+              </div>
+              <button type="button" class="btn-station-play" data-station-id="halloween_darksynth">▶ Play</button>
+            </div>
+            <div class="station-card" data-station="halloween_organ">
+              <div class="station-icon">🎻</div>
+              <div class="station-meta">
+                <strong class="station-name">Phantom Pipe Organ & Nocturnes</strong>
+                <span class="station-vibe">Dracula-style cathedral pipe organ & dark classical (84 BPM)</span>
+              </div>
+              <button type="button" class="btn-station-play" data-station-id="halloween_organ">▶ Play</button>
+            </div>
+            <div class="station-card" data-station="halloween_monster_party">
+              <div class="station-icon">💀</div>
+              <div class="station-meta">
+                <strong class="station-name">SomaFM: Doomed (Gothic & Monster Party)</strong>
+                <span class="station-vibe">Dark gothic industrial rhythms & Halloween energy (120 BPM)</span>
+              </div>
+              <button type="button" class="btn-station-play" data-station-id="halloween_monster_party">▶ Play</button>
+            </div>
+            <div class="station-card" data-station="halloween_secret_agent">
+              <div class="station-icon">🕵️</div>
+              <div class="station-meta">
+                <strong class="station-name">SomaFM: Secret Agent (Mystery Lounge)</strong>
+                <span class="station-vibe">Shadowy vintage spy lounge & theremins (105 BPM)</span>
+              </div>
+              <button type="button" class="btn-station-play" data-station-id="halloween_secret_agent">▶ Play</button>
+            </div>
+          </div>
+
+          <!-- Active Sonos Transport & Audio Bar -->
+          <div class="sonos-mini-player" id="halloween-sonos-player">
+            <div class="mini-player-left">
+              <span class="player-status-icon" id="halloween-player-icon">🔈</span>
+              <div class="player-info">
+                <strong id="halloween-player-title">No Audio Playing</strong>
+                <span id="halloween-player-sub">Click a station above or press Play to stream to selected Sonos rooms</span>
+              </div>
+            </div>
+            <div class="mini-player-controls">
+              <div class="transport-btn-group">
+                <button type="button" class="btn-player-ctrl btn-sonos-prev" data-category="halloween" title="Previous Station / Track">⏮️ Prev</button>
+                <button type="button" class="btn-player-ctrl btn-sonos-resume" data-category="halloween" title="Play / Resume">▶️ Play</button>
+                <button type="button" id="btn-halloween-pause" class="btn-player-ctrl btn-sonos-pause" title="Pause Audio">⏸️ Pause</button>
+                <button type="button" class="btn-player-ctrl btn-sonos-next" data-category="halloween" title="Skip to Next Station / Track">⏭️ Skip</button>
+                <button type="button" class="btn-player-ctrl btn-sonos-mute-all" title="Mute / Unmute Selected Rooms">🔇 Mute</button>
+                <button type="button" id="btn-halloween-stop" class="btn-player-ctrl btn-stop btn-sonos-stop" title="Stop audio on all rooms and restore previous stream">⏹️ Stop & Restore</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div><!-- End #panel-halloween -->
+
+      <!-- Mode Panel 3: Christmas Smart Lights -->
+      <div id="panel-christmas" class="mode-panel hidden">
+        <div class="holiday-panel-header christmas-theme">
+          <div class="holiday-title-group">
+            <span class="holiday-icon">🎄</span>
+            <div>
+              <h2 class="holiday-panel-title">Christmas Smart Lights</h2>
+              <p class="holiday-panel-desc">Festive candy cane swirls, rich evergreen tree twinkle, and cozy fireside carols</p>
+            </div>
+          </div>
+          <div class="holiday-quick-actions">
+            <button type="button" id="btn-xmas-sparkle" class="btn-holiday-action btn-festive-action" title="Trigger instant holiday sparkle burst">
+              <span>✨ Sparkle Burst</span>
+            </button>
+            <button type="button" id="btn-xmas-power" class="btn-holiday-toggle" title="Toggle Christmas Lights">
+              <span>⏻ Start Scene</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Christmas Effects Grid -->
+        <div class="effects-grid">
+          <div class="effect-card active" data-xmas-effect="peppermint">
+            <div class="effect-preview-swatch xmas-peppermint-swatch"></div>
+            <div class="effect-info">
+              <h4 class="effect-name">Peppermint Twist</h4>
+              <p class="effect-desc">Alternating candy cane crimson and crisp snow white ribbons</p>
+            </div>
+          </div>
+          <div class="effect-card" data-xmas-effect="evergreen">
+            <div class="effect-preview-swatch xmas-evergreen-swatch"></div>
+            <div class="effect-info">
+              <h4 class="effect-name">Evergreen Glow</h4>
+              <p class="effect-desc">Deep pine, rich emerald green, and warm gold ambient shimmer</p>
+            </div>
+          </div>
+          <div class="effect-card" data-xmas-effect="wonderland">
+            <div class="effect-preview-swatch xmas-wonderland-swatch"></div>
+            <div class="effect-info">
+              <h4 class="effect-name">Winter Wonderland</h4>
+              <p class="effect-desc">Frosted ice blue, arctic cyan, and glittering pure white</p>
+            </div>
+          </div>
+          <div class="effect-card" data-xmas-effect="twinkle">
+            <div class="effect-preview-swatch xmas-twinkle-swatch"></div>
+            <div class="effect-info">
+              <h4 class="effect-name">Christmas Tree Twinkle</h4>
+              <p class="effect-desc">Warm gold & emerald base with individual bulbs sparkling pure white</p>
+            </div>
+          </div>
+          <div class="effect-card" data-xmas-effect="santa_pulse">
+            <div class="effect-preview-swatch xmas-santa-swatch"></div>
+            <div class="effect-info">
+              <h4 class="effect-name">Santa Sleigh Pulse</h4>
+              <p class="effect-desc">Warm crimson glow with golden heartbeat rhythm</p>
+            </div>
+          </div>
+          <div class="effect-card" data-xmas-effect="music_sync">
+            <div class="effect-preview-swatch xmas-music-swatch"></div>
+            <div class="effect-info">
+              <h4 class="effect-name">Holiday Beat Pump</h4>
+              <p class="effect-desc">Festive red/green color swaps and downbeat pulses synced to holiday music</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Christmas Controls: Speed & Sparkle Slider -->
+        <div class="holiday-controls-bar">
+          <div class="ctrl-slider-group">
+            <div class="slider-label-row">
+              <span class="ctrl-label">CYCLE DURATION</span>
+              <span class="ctrl-val" id="xmas-speed-val">8s</span>
+            </div>
+            <input type="range" id="xmas-speed-slider" min="2" max="24" value="8" class="hue-range-slider">
+          </div>
+          <div class="ctrl-slider-group">
+            <div class="slider-label-row">
+              <span class="ctrl-label">TWINKLE SPARKLE DENSITY</span>
+              <span class="ctrl-val" id="xmas-twinkle-val">Medium (35%)</span>
+            </div>
+            <input type="range" id="xmas-twinkle-slider" min="10" max="80" value="35" class="hue-range-slider">
+          </div>
+        </div>
+
+        <!-- Sonos Christmas Radio Stations & Per-Room Controls -->
+        <div class="sonos-holiday-section">
+          <div class="sonos-section-header">
+            <div class="sonos-title-wrap">
+              <span class="sonos-badge-icon">🎅</span>
+              <div>
+                <h3>Sonos Multi-Room Christmas Audio & Controls</h3>
+                <p class="sonos-desc">Select target Sonos rooms, adjust each room's volume independently, and control playback</p>
+              </div>
+            </div>
+            <div class="sonos-header-actions">
+              <button type="button" class="btn-sonos-discover-inline" title="Re-scan Sonos speakers on network">🔍 Refresh Speakers</button>
+            </div>
+          </div>
+
+          <!-- Per-Room Selection, Mute & Individual Volume Sliders -->
+          <div class="sonos-per-room-panel">
+            <div class="per-room-panel-header">
+              <span class="ctrl-label">SONOS ROOMS & INDIVIDUAL VOLUME CONTROLS</span>
+              <span class="per-room-hint">Check rooms to group for playback · Adjust each room's volume (0–100%)</span>
+            </div>
+            <div class="sonos-rooms-volume-grid" id="xmas-sonos-rooms-grid" data-sonos-room-grid="christmas">
+              <!-- Populated dynamically with Living Room Sonos, Patio, Move Speaker, Workout Room -->
+            </div>
+          </div>
+
+          <div class="stations-grid" id="xmas-stations-grid">
+            <div class="station-card active" data-station="xmas_lounge">
+              <div class="station-icon">☕</div>
+              <div class="station-meta">
+                <strong class="station-name">SomaFM: Christmas Lounge</strong>
+                <span class="station-vibe">Chilled holiday grooves, warm fireplace jazz & winter lounge (92 BPM)</span>
+              </div>
+              <button type="button" class="btn-station-play" data-station-id="xmas_lounge">▶ Play</button>
+            </div>
+            <div class="station-card" data-station="xmas_rocks">
+              <div class="station-icon">🎸</div>
+              <div class="station-meta">
+                <strong class="station-name">SomaFM: Christmas Rocks!</strong>
+                <span class="station-vibe">Upbeat indie, rock, and energetic holiday favorites (126 BPM)</span>
+              </div>
+              <button type="button" class="btn-station-play" data-station-id="xmas_rocks">▶ Play</button>
+            </div>
+            <div class="station-card" data-station="xmas_symphony">
+              <div class="station-icon">🌟</div>
+              <div class="station-meta">
+                <strong class="station-name">SomaFM: Jolly Ol' Soul & Classics</strong>
+                <span class="station-vibe">Timeless holiday soul, Motown warmth & seasonal cheer (98 BPM)</span>
+              </div>
+              <button type="button" class="btn-station-play" data-station-id="xmas_symphony">▶ Play</button>
+            </div>
+          </div>
+
+          <!-- Active Sonos Transport & Audio Bar -->
+          <div class="sonos-mini-player" id="xmas-sonos-player">
+            <div class="mini-player-left">
+              <span class="player-status-icon" id="xmas-player-icon">🔈</span>
+              <div class="player-info">
+                <strong id="xmas-player-title">No Audio Playing</strong>
+                <span id="xmas-player-sub">Click a station above or press Play to stream to selected Sonos rooms</span>
+              </div>
+            </div>
+            <div class="mini-player-controls">
+              <div class="transport-btn-group">
+                <button type="button" class="btn-player-ctrl btn-sonos-prev" data-category="christmas" title="Previous Station / Track">⏮️ Prev</button>
+                <button type="button" class="btn-player-ctrl btn-sonos-resume" data-category="christmas" title="Play / Resume">▶️ Play</button>
+                <button type="button" id="btn-xmas-pause" class="btn-player-ctrl btn-sonos-pause" title="Pause Audio">⏸️ Pause</button>
+                <button type="button" class="btn-player-ctrl btn-sonos-next" data-category="christmas" title="Skip to Next Station / Track">⏭️ Skip</button>
+                <button type="button" class="btn-player-ctrl btn-sonos-mute-all" title="Mute / Unmute Selected Rooms">🔇 Mute</button>
+                <button type="button" id="btn-xmas-stop" class="btn-player-ctrl btn-stop btn-sonos-stop" title="Stop audio on all rooms and restore previous stream">⏹️ Stop & Restore</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div><!-- End #panel-christmas -->
+
+      <!-- Mode Panel 4: Candlelight Simulation -->
+      <div id="panel-candlelight" class="mode-panel hidden">
+        <div class="holiday-panel-header candlelight-theme">
+          <div class="holiday-title-group">
+            <span class="holiday-icon">🕯️</span>
+            <div>
+              <h2 class="holiday-panel-title">Candlelight Simulation</h2>
+              <p class="holiday-panel-desc">Physical multi-bulb flame simulation with independent micro-flickering, draft fluttering, and warm amber glow</p>
+            </div>
+          </div>
+          <div class="holiday-quick-actions">
+            <button type="button" id="btn-candle-blowout" class="btn-holiday-action btn-candle-action" title="Blow out candle with smooth smoke fade">
+              <span>💨 Blow Out Candle</span>
+            </button>
+            <button type="button" id="btn-candle-power" class="btn-holiday-toggle" title="Toggle Candlelight">
+              <span>🔥 Start Flame</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="candle-controls-grid">
+          <!-- Warmth Presets -->
+          <div class="candle-card">
+            <h4 class="card-label">FLAME TEMPERATURE / WARMTH</h4>
+            <div class="candle-presets-row">
+              <button type="button" class="candle-preset-btn active" data-warmth="amber">
+                <span class="flame-dot amber-flame"></span>
+                <span>Flame Amber (2000K)</span>
+              </button>
+              <button type="button" class="candle-preset-btn" data-warmth="hearth">
+                <span class="flame-dot hearth-flame"></span>
+                <span>Hearth Fire (1800K)</span>
+              </button>
+              <button type="button" class="candle-preset-btn" data-warmth="golden">
+                <span class="flame-dot golden-flame"></span>
+                <span>Golden Glow (2400K)</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Flame Brightness -->
+          <div class="candle-card">
+            <div class="slider-label-row">
+              <span class="card-label">FLAME BRIGHTNESS</span>
+              <span class="ctrl-val" id="candle-bri-val">80%</span>
+            </div>
+            <div class="hue-slider-track-wrap">
+              <span class="slider-icon">🔅</span>
+              <input type="range" id="candle-bri-slider" min="20" max="254" value="200" class="hue-range-slider">
+              <span class="slider-icon">🔆</span>
+            </div>
+          </div>
+
+          <!-- Micro-Flicker Intensity -->
+          <div class="candle-card">
+            <h4 class="card-label">MICRO-FLICKER INTENSITY</h4>
+            <div class="segmented-control" id="candle-flicker-seg">
+              <button type="button" class="seg-btn" data-flicker="subtle">Subtle</button>
+              <button type="button" class="seg-btn active" data-flicker="realistic">Realistic</button>
+              <button type="button" class="seg-btn" data-flicker="wild">Wild / Breezy</button>
+            </div>
+          </div>
+
+          <!-- Wind Draft Flutter -->
+          <div class="candle-card">
+            <h4 class="card-label">AIR CURRENT & DRAFT FLUTTER</h4>
+            <div class="segmented-control" id="candle-draft-seg">
+              <button type="button" class="seg-btn" data-draft="off">Still Room</button>
+              <button type="button" class="seg-btn active" data-draft="gentle">Gentle Breeze</button>
+              <button type="button" class="seg-btn" data-draft="breezy">Drafty Window</button>
+            </div>
+          </div>
+        </div>
+      </div><!-- End #panel-candlelight -->
+
+      <!-- Mode Panel 5: Party Colors & Strobes -->
+      <div id="panel-party" class="mode-panel hidden">
+        <div class="holiday-panel-header party-theme">
+          <div class="holiday-title-group">
+            <span class="holiday-icon">🎉</span>
+            <div>
+              <h2 class="holiday-panel-title">Party Colors & Strobes</h2>
+              <p class="holiday-panel-desc">High-energy spectrum flows, neon rave strobes, police sirens, and blackout beat drops</p>
+            </div>
+          </div>
+          <div class="holiday-quick-actions">
+            <button type="button" id="btn-party-bassdrop" class="btn-holiday-action btn-bassdrop-action" title="Trigger instant build-up, blackout, and explosive strobe drop!">
+              <span>💥 DROP THE BASS!</span>
+            </button>
+            <button type="button" id="btn-party-power" class="btn-holiday-toggle" title="Toggle Party Lights">
+              <span>⏻ Start Party</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="effects-grid">
+          <div class="effect-card active" data-party-effect="rainbow_flow">
+            <div class="effect-preview-swatch party-rainbow-swatch"></div>
+            <div class="effect-info">
+              <h4 class="effect-name">Rainbow Spectrum Flow</h4>
+              <p class="effect-desc">Continuous 360-degree color wheel rotating across all room fixtures</p>
+            </div>
+          </div>
+          <div class="effect-card" data-party-effect="neon_club">
+            <div class="effect-preview-swatch party-neon-swatch"></div>
+            <div class="effect-info">
+              <h4 class="effect-name">Neon Club Pop</h4>
+              <p class="effect-desc">Electric pink, cyan, lime, and violet alternating in high contrast</p>
+            </div>
+          </div>
+          <div class="effect-card" data-party-effect="rave_strobe">
+            <div class="effect-preview-swatch party-strobe-swatch"></div>
+            <div class="effect-info">
+              <h4 class="effect-name">Rave Strobe Explosion</h4>
+              <p class="effect-desc">High-energy multi-tone strobe bursts with blinding white flashes</p>
+            </div>
+          </div>
+          <div class="effect-card" data-party-effect="blackout_drop">
+            <div class="effect-preview-swatch party-drop-swatch"></div>
+            <div class="effect-info">
+              <h4 class="effect-name">Blackout Drop Build</h4>
+              <p class="effect-desc">Automatic tension build-up followed by sudden blackout and drop explosion</p>
+            </div>
+          </div>
+          <div class="effect-card" data-party-effect="police_siren">
+            <div class="effect-preview-swatch party-siren-swatch"></div>
+            <div class="effect-info">
+              <h4 class="effect-name">Emergency Police Siren</h4>
+              <p class="effect-desc">Fast-paced alternating red & blue high-intensity emergency flash</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="holiday-controls-bar">
+          <div class="ctrl-slider-group">
+            <div class="slider-label-row">
+              <span class="ctrl-label">SPEED MULTIPLIER</span>
+              <span class="ctrl-val" id="party-speed-val">1.0x</span>
+            </div>
+            <input type="range" id="party-speed-slider" min="0.5" max="2.5" step="0.1" value="1.0" class="hue-range-slider">
+          </div>
+          <div class="ctrl-slider-group">
+            <div class="slider-label-row">
+              <span class="ctrl-label">STROBE TEMPO</span>
+              <span class="ctrl-val" id="party-strobe-val">Fast (180ms)</span>
+            </div>
+            <input type="range" id="party-strobe-slider" min="90" max="350" step="10" value="180" class="hue-range-slider">
+          </div>
+        </div>
+      </div><!-- End #panel-party -->
+
+      <!-- Mode Panel 6: Sonos Music Sync -->
+      <div id="panel-music_sync" class="mode-panel hidden">
+        <div class="holiday-panel-header music-theme">
+          <div class="holiday-title-group">
+            <span class="holiday-icon">🎵</span>
+            <div>
+              <h2 class="holiday-panel-title">Sonos Music Sync</h2>
+              <p class="holiday-panel-desc">Live beat pulsation & rhythm sync to whatever is playing across Ben's Sonos speakers</p>
+            </div>
+          </div>
+          <div class="holiday-quick-actions">
+            <button type="button" id="btn-music-power" class="btn-holiday-toggle" title="Toggle Music Sync">
+              <span>⏻ Start Sync</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="music-sync-layout">
+          <!-- Live Sonos Now-Playing Card -->
+          <div class="sonos-now-playing-card">
+            <div class="now-playing-header">
+              <div class="now-playing-speaker-pill">
+                <span class="speaker-dot live" id="sonos-speaker-dot"></span>
+                <span id="sonos-active-room-label">Living Room Sonos</span>
+              </div>
+              <span class="now-playing-badge" id="sonos-playback-state-badge">PLAYING</span>
+            </div>
+
+            <div class="now-playing-content">
+              <div class="album-art-wrap" id="sonos-album-art-wrap">
+                <div class="album-art-fallback" id="sonos-album-art-fallback">🎵</div>
+                <img id="sonos-album-art" src="" alt="Album Art" class="album-art-img hidden">
+                <div class="audio-beat-pulse-ring" id="audio-beat-ring"></div>
+              </div>
+              <div class="track-details-col">
+                <h3 class="track-title" id="sonos-track-title">Loading Track...</h3>
+                <p class="track-artist" id="sonos-track-artist">Sonos Network</p>
+                <p class="track-album" id="sonos-track-album">HDMI eARC / Stream</p>
+
+                <!-- Audio Equalizer VU Meter -->
+                <div class="eq-visualizer-container" id="eq-visualizer">
+                  <div class="eq-bar bar-1"></div>
+                  <div class="eq-bar bar-2"></div>
+                  <div class="eq-bar bar-3"></div>
+                  <div class="eq-bar bar-4"></div>
+                  <div class="eq-bar bar-5"></div>
+                  <div class="eq-bar bar-6"></div>
+                  <div class="eq-bar bar-7"></div>
+                  <div class="eq-bar bar-8"></div>
+                </div>
+                <div class="track-tempo-readout">
+                  <span class="bpm-pill" id="sonos-bpm-label">⚡ 120 BPM</span>
+                  <span class="beat-phase-label" id="sonos-downbeat-label">Downbeat Sync</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Music Transport Controls Bar -->
+            <div class="now-playing-transport-bar" style="margin-top: 0.9rem; padding-top: 0.85rem; border-top: 1px solid rgba(255,255,255,0.08);">
+              <div class="transport-btn-group">
+                <button type="button" class="btn-player-ctrl btn-sonos-prev" title="Previous Track / Station">⏮️ Prev</button>
+                <button type="button" class="btn-player-ctrl btn-sonos-resume" title="Play / Resume">▶️ Play</button>
+                <button type="button" class="btn-player-ctrl btn-sonos-pause" title="Pause Audio">⏸️ Pause</button>
+                <button type="button" class="btn-player-ctrl btn-sonos-next" title="Skip to Next Track / Station">⏭️ Skip</button>
+                <button type="button" class="btn-player-ctrl btn-sonos-mute-all" title="Mute / Unmute">🔇 Mute</button>
+                <button type="button" class="btn-player-ctrl btn-stop btn-sonos-stop" title="Stop Audio & Restore">⏹️ Stop</button>
+              </div>
+            </div>
+
+            <!-- Per-Room Selection & Individual Volume Sliders -->
+            <div class="sonos-per-room-panel" style="margin-top: 0.9rem;">
+              <div class="per-room-panel-header">
+                <span class="ctrl-label">SONOS ROOMS & INDIVIDUAL VOLUME</span>
+              </div>
+              <div class="sonos-rooms-volume-grid" id="music-sonos-rooms-grid" data-sonos-room-grid="music">
+                <!-- Populated dynamically -->
+              </div>
+            </div>
+          </div>
+
+          <!-- Music Sync Color Palette & Options -->
+          <div class="music-options-card">
+            <h4 class="card-label">MUSIC COLOR PALETTE</h4>
+            <div class="palette-options-grid">
+              <button type="button" class="palette-btn active" data-palette="auto">
+                <span class="palette-swatch auto-swatch"></span>
+                <span class="palette-title">Auto Track Vibe</span>
+              </button>
+              <button type="button" class="palette-btn" data-palette="neon">
+                <span class="palette-swatch neon-swatch"></span>
+                <span class="palette-title">Cyber Neon</span>
+              </button>
+              <button type="button" class="palette-btn" data-palette="rainbow">
+                <span class="palette-swatch rainbow-swatch"></span>
+                <span class="palette-title">Rainbow Beat</span>
+              </button>
+              <button type="button" class="palette-btn" data-palette="sunset">
+                <span class="palette-swatch sunset-swatch"></span>
+                <span class="palette-title">Sunset Chill</span>
+              </button>
+              <button type="button" class="palette-btn" data-palette="rave">
+                <span class="palette-swatch rave-swatch"></span>
+                <span class="palette-title">Club Rave</span>
+              </button>
+              <button type="button" class="palette-btn" data-palette="xmas">
+                <span class="palette-swatch xmas-swatch"></span>
+                <span class="palette-title">Holiday Pop</span>
+              </button>
+            </div>
+
+            <div class="tempo-slider-row" style="margin-top: 1rem;">
+              <div class="slider-label-row">
+                <span class="card-label">TEMPO MULTIPLIER</span>
+                <span class="ctrl-val" id="music-tempo-val">1.0x (Normal)</span>
+              </div>
+              <input type="range" id="music-tempo-slider" min="0.5" max="2.0" step="0.5" value="1.0" class="hue-range-slider">
+            </div>
+          </div>
+        </div>
+      </div><!-- End #panel-music_sync -->
 
       <!-- Section 4: All Hue Lights Quick Controls -->
       <section class="section-hue-controls" id="section-hue-controls">
@@ -445,7 +1244,7 @@
           <div class="modal-badge-icon">⚙️</div>
           <div>
             <h2 id="modal-settings-title" class="modal-title">Hardware & Integrations Studio</h2>
-            <p class="modal-subtitle">Direct Philips Hue Bridge setup, multi-room light syncing, 3D visualizer, webhooks, and live telemetry</p>
+            <p class="modal-subtitle">Direct Philips Hue Bridge setup, multi-room Sonos sound, Homebridge scenes, webhooks, and live telemetry</p>
           </div>
         </div>
         <button id="btn-close-settings" class="modal-close-button" aria-label="Close Settings" onclick="closeSettingsModal()">✕</button>
@@ -460,8 +1259,11 @@
             <button class="tab-btn" data-tab="tab-home-assistant">
               <span class="tab-icon">🏠</span> Home Assistant (Optional)
             </button>
-            <button class="tab-btn" data-tab="tab-room-visualizer">
-              <span class="tab-icon">🛋️</span> Living Room Simulation
+            <button class="tab-btn" data-tab="tab-homebridge">
+              <span class="tab-icon">🍎</span> Homebridge & Apple Home
+            </button>
+            <button class="tab-btn" data-tab="tab-sonos">
+              <span class="tab-icon">🎵</span> Sonos Multi-Room
             </button>
             <button class="tab-btn" data-tab="tab-webhook-studio">
               <span class="tab-icon">📡</span> Webhook Ingestion API
@@ -488,6 +1290,27 @@
                   <p style="margin: 0; color: #94a3b8; font-size: 0.8rem;">
                     To connect your physical Hue Bridge, run <code style="background: rgba(0,0,0,0.4); padding: 0.15rem 0.35rem; border-radius: 4px; color: #f87171;">node server/server.js</code> on your local network at <code style="background: rgba(0,0,0,0.4); padding: 0.15rem 0.35rem; border-radius: 4px; color: #4ade80;">http://localhost:3300</code>.
                   </p>
+                </div>
+
+                <!-- Master Automation Mode Overall Toggle Card -->
+                <div class="master-system-card" id="settings-master-toggle-card">
+                  <div class="master-card-header">
+                    <div class="master-card-icon">⏻</div>
+                    <div class="master-card-info">
+                      <h4>Master App Mode (Overall Automation Toggle)</h4>
+                      <p>Turn ON for live game day light flashing. Turn OFF when not watching the game so lights don't flash.</p>
+                    </div>
+                    <label class="toggle-switch master-toggle-switch">
+                      <input type="checkbox" id="modal-system-master" checked>
+                      <span class="toggle-slider"></span>
+                    </label>
+                  </div>
+                  <div class="master-card-status">
+                    <span class="master-status-pill status-active" id="modal-master-status-pill">
+                      <span class="master-status-dot"></span>
+                      <strong id="modal-master-status-text">App Mode: Active (ON)</strong> — Flashing celebrations enabled
+                    </span>
+                  </div>
                 </div>
 
                 <div class="form-group-toggle">
@@ -706,79 +1529,129 @@
             </div>
           </div>
 
-          <!-- Tab 3: Living Room 3D Simulation -->
-          <div class="tab-panel" id="tab-room-visualizer">
-            <div class="visualizer-card">
-              <div class="visualizer-header">
-                <div class="visualizer-title">
-                  <span class="card-icon">💡</span>
-                  <h3>Living Room Hue Simulation</h3>
-                  <span class="strobe-effect-badge" id="visualizer-strobe-badge">⚡ Alternating Strobe</span>
+          <!-- Tab 2.5: Homebridge & Apple Home Setup -->
+          <div class="tab-panel" id="tab-homebridge">
+            <div class="integration-grid">
+              <div class="config-form-col">
+                <h3>Homebridge & Apple HomeKit Scene Integration</h3>
+                <p class="panel-desc">Trigger your Game Day Goal Celebration directly from an Apple Home Scene or Siri using your connected Homebridge switches.</p>
+
+                <div class="card card-inner" style="margin-bottom: 1rem; border-left: 3px solid #10b981;">
+                  <h4 style="color: #10b981; margin-bottom: 0.4rem;">✅ Registered in Your Homebridge</h4>
+                  <p class="field-hint" style="margin-bottom: 0.65rem;">The following momentary celebration trigger switches are exposed to Apple HomeKit and auto-reset to OFF after 1.5s so you can re-trigger your Scene anytime:</p>
+                  <ul class="xy-color-list" style="line-height: 1.7;">
+                    <li>⚡ <strong>Game Day Goal Celebration</strong> — Triggers celebration for whichever team is currently armed</li>
+                    <li>🌀 <strong>Canes Goal Celebration</strong> — Triggers Carolina Hurricanes goal horn & red strobe</li>
+                    <li>🐺 <strong>Wolfpack Touchdown Celebration</strong> — Triggers NC State fight song & red/white burst</li>
+                    <li>⚔️ <strong>Vikings Touchdown Celebration</strong> — Triggers Gjallarhorn & purple/gold strobe</li>
+                    <li>🍊 <strong>Vols Touchdown Celebration</strong> — Triggers Rocky Top & orange/white strobe</li>
+                    <li>⏻ <strong>Game Day Lights Armed</strong> — Master switch to Arm/Disarm automatic score flashes</li>
+                  </ul>
                 </div>
-                <div class="visualizer-status" id="visualizer-color-label">
-                  Color: <span class="color-code" id="color-rgb-display">RGB(200, 16, 46)</span>
+
+                <div class="form-group">
+                  <label>Direct HTTP Trigger URL (Momentary Celebration)</label>
+                  <div class="code-pill">http://192.168.86.38:3300/api/homebridge/celebrate</div>
                 </div>
-              </div>
-
-              <!-- Virtual Room Canvas & SVG -->
-              <div class="virtual-room-container" id="virtual-room">
-                <div class="room-ambient-wash" id="room-ambient-wash"></div>
-                <div class="virtual-room-scene">
-                  <!-- Ceiling Pendant Lights -->
-                  <div class="ceiling-fixtures">
-                    <div class="pendant-cord cord-left"></div>
-                    <div class="smart-bulb fixture-pendant left-bulb" id="bulb-pendant-1">
-                      <div class="bulb-halo"></div>
-                      <div class="bulb-core"></div>
-                      <span class="fixture-label">Hue Bulb #1</span>
-                    </div>
-
-                    <div class="pendant-cord cord-right"></div>
-                    <div class="smart-bulb fixture-pendant right-bulb" id="bulb-pendant-2">
-                      <div class="bulb-halo"></div>
-                      <div class="bulb-core"></div>
-                      <span class="fixture-label">Hue Bulb #2</span>
-                    </div>
-                  </div>
-
-                  <!-- Center TV & Hue Lightstrip -->
-                  <div class="tv-entertainment-center">
-                    <div class="hue-lightstrip-glow" id="tv-lightstrip-glow"></div>
-                    <div class="tv-frame">
-                      <div class="tv-screen" id="tv-screen">
-                        <div class="tv-screen-content">
-                          <div class="screen-logo" id="screen-team-icon">🌀</div>
-                          <div class="screen-matchup" id="screen-matchup-text">CANES VS FLA</div>
-                          <div class="screen-clock" id="screen-clock-text">1st 14:36</div>
-                        </div>
-                      </div>
-                    </div>
-                    <div class="tv-stand"></div>
-                    <span class="fixture-label">Hue Lightstrip Play Gradient</span>
-                  </div>
-
-                  <!-- Floor Wash Lamps -->
-                  <div class="smart-bulb fixture-floor left-floor-lamp" id="bulb-floor-1">
-                    <div class="bulb-halo"></div>
-                    <div class="bulb-core"></div>
-                    <div class="lamp-pole"></div>
-                    <span class="fixture-label">Floor Wash</span>
-                  </div>
-
-                  <div class="smart-bulb fixture-floor right-floor-lamp" id="bulb-floor-2">
-                    <div class="bulb-halo"></div>
-                    <div class="bulb-core"></div>
-                    <div class="lamp-pole"></div>
-                    <span class="fixture-label">Corner Uplight</span>
-                  </div>
+                <div class="form-group">
+                  <label>Direct HTTP Stop / Restore URL</label>
+                  <div class="code-pill">http://192.168.86.38:3300/api/homebridge/stop</div>
                 </div>
               </div>
 
-              <div class="visualizer-footer">
-                <span class="visualizer-note">⚡ Real-time simulation of connected Philips Hue and Home Assistant entities.</span>
-                <div class="strobe-indicator" id="strobe-indicator">
-                  <span class="strobe-dot"></span>
-                  <span id="strobe-mode-text">AMBIENT SYNCED</span>
+              <div class="info-card-col">
+                <div class="card card-inner">
+                  <div class="card-header-action">
+                    <h4>How to Create a Scene in Apple Home</h4>
+                  </div>
+                  <ol style="font-size: 0.84rem; color: #cbd5e1; padding-left: 1.2rem; line-height: 1.65; margin: 0.5rem 0 1rem 0;">
+                    <li>Open the <strong>Apple Home</strong> app on your iPhone, iPad, or Mac.</li>
+                    <li>Tap the <strong>+</strong> button in the top right and choose <strong>Add Scene</strong> → <strong>Custom</strong>.</li>
+                    <li>Name your scene (e.g., <strong>"Goal Celebration"</strong> or <strong>"Touchdown!"</strong>).</li>
+                    <li>Tap <strong>Add Accessories</strong>, select <strong>Game Day Goal Celebration</strong>, and set it to <strong>Turn On</strong>.</li>
+                    <li>Tap <strong>Done</strong>. Now you can tap the scene tile or say <em>"Hey Siri, Goal Celebration"</em>!</li>
+                  </ol>
+                  <h4 style="margin-top: 1rem;">Homebridge Platform Config</h4>
+                  <pre class="yaml-code-block"><code>{
+  "platform": "GameDayLights",
+  "name": "Game Day Lights",
+  "serverUrl": "http://192.168.86.38:3300",
+  "celebrationSwitchName": "Game Day Goal Celebration",
+  "exposeTeamCelebrationSwitches": true,
+  "exposeSystemSwitch": true
+}</code></pre>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tab: Sonos Multi-Room System -->
+          <div class="tab-panel" id="tab-sonos">
+            <div class="integration-grid">
+              <div class="config-form-col">
+                <h3>Sonos Multi-Room Sound & Music Sync</h3>
+                <p class="panel-desc">Automatic UPnP LAN discovery for Ben's Sonos speakers. Plays holiday audio stations and synchronizes light rhythms to live playback.</p>
+
+                <div class="form-group">
+                  <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.4rem;">
+                    <label style="margin-bottom: 0;">Discovered Sonos Speakers</label>
+                    <button type="button" id="btn-discover-sonos" class="btn btn-xs btn-outline">
+                      <span>🔍 Re-Discover Speakers</span>
+                    </button>
+                  </div>
+                  <div id="sonos-speakers-list" class="sonos-speakers-container">
+                    <!-- Populated dynamically -->
+                  </div>
+                </div>
+
+                <div class="form-row">
+                  <div class="form-group flex-2">
+                    <label for="sonos-master-vol">Default Playback Volume</label>
+                    <div class="slider-track-wrap">
+                      <span class="slider-icon">🔈</span>
+                      <input type="range" id="sonos-master-vol" min="0" max="100" value="25" class="hue-range-slider">
+                      <span class="slider-icon">🔊</span>
+                      <span id="sonos-master-vol-label" style="min-width: 40px; font-weight: 600;">25%</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="form-group-toggle">
+                  <label class="toggle-switch">
+                    <input type="checkbox" id="sonos-restore-on-stop" checked>
+                    <span class="toggle-slider"></span>
+                  </label>
+                  <div class="toggle-label">
+                    <strong>Restore Prior Audio on Stop</strong>
+                    <p class="field-hint">Automatically restores TV HDMI eARC input or prior queue when stopping holiday stations.</p>
+                  </div>
+                </div>
+              </div>
+
+              <div class="info-card-col">
+                <div class="card card-inner">
+                  <h4>Sonos Topology Status</h4>
+                  <div class="status-summary-item">
+                    <span class="item-name">Primary Coordinator</span>
+                    <span class="item-value" id="sonos-status-coordinator">Living Room Sonos (Beam)</span>
+                  </div>
+                  <div class="status-summary-item">
+                    <span class="item-name">Network IP</span>
+                    <span class="item-value" id="sonos-status-ip">192.168.86.193:1400</span>
+                  </div>
+                  <div class="status-summary-item">
+                    <span class="item-name">Live Playback State</span>
+                    <span class="item-value status-badge badge-active" id="sonos-status-state">ACTIVE</span>
+                  </div>
+                  <div class="status-summary-item">
+                    <span class="item-name">Audio Source</span>
+                    <span class="item-value" id="sonos-status-source">TV HDMI / eARC</span>
+                  </div>
+                </div>
+
+                <div class="card card-inner mt-4">
+                  <h4>Holiday Station Presets</h4>
+                  <p class="field-hint">Includes 5 dedicated Halloween streaming stations and 4 Christmas holiday stations with automatic BPM tempo matching for smart lights.</p>
                 </div>
               </div>
             </div>

@@ -1,15 +1,31 @@
-// server.js - Game Day Smart Lighting Webhook & Automation Server
-
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
+import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { TEAMS, DEFAULT_USER_CONFIG } from './config.js';
 import { LightService, rgbToXy, hexToRgb } from './lightService.js';
 import { EspnService } from './espnService.js';
+import { SonosService, HOLIDAY_STATIONS } from './sonosService.js';
+import { SceneEngine, PALETTES } from './sceneEngine.js';
 
 // Philips Hue Bridge uses internal self-signed TLS certificates on local private LAN
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
+
+// Prevent macOS idle/system sleep while server is running
+if (os.platform() === 'darwin') {
+  try {
+    const caf = spawn('caffeinate', ['-d', '-i', '-s', '-m', '-w', String(process.pid)], {
+      detached: true,
+      stdio: 'ignore'
+    });
+    caf.unref();
+    console.log(`☕ macOS sleep prevention enabled (caffeinate asserting for PID ${process.pid})`);
+  } catch (err) {
+    console.warn('[Power] Could not launch caffeinate sleep inhibitor:', err.message);
+  }
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -64,12 +80,20 @@ function saveConfigToFile(cfg) {
 // Services
 const lightService = new LightService(userConfig);
 const espnService = new EspnService(lightService);
+const sonosService = new SonosService();
+const sceneEngine = new SceneEngine(lightService, sonosService);
+sonosService.init().catch(err => console.warn('[SonosService] Initial discovery notice:', err.message));
 
-// Initialize initial ambient light state without forcing hardware command on startup
-lightService.setAmbientLighting(userConfig.general.activeTeam || 'canes', false);
+// Do not auto-start any lighting scenes on server boot; wait for explicit user action.
+
+// Require an open web app session and explicit team selection to arm
+lightService.enableWebAppRequirement(true);
+lightService.currentTeamId = null;
+lightService.currentMode = 'standby';
 
 // Connected SSE clients for real-time reactivity
 const sseClients = new Set();
+let clientDisconnectTimeout = null;
 
 function broadcastSse(eventName, data) {
   const payload = `event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`;
@@ -97,6 +121,52 @@ espnService.onMatchesUpdate = (matches) => {
     activeMatch: espnService.getMatch(lightService.currentTeamId)
   });
 };
+
+// Broadcast Scene Engine visualizer animation ticks & mode updates
+sceneEngine.on('tick', (tickData) => {
+  broadcastSse('scene_tick', tickData);
+});
+sceneEngine.on('mode_change', (data) => {
+  broadcastSse('mode_update', data);
+});
+sceneEngine.on('started', (data) => {
+  broadcastSse('scene_started', { mode: data.mode, state: sceneEngine.getState() });
+  broadcastSse('mode_update', { mode: data.mode, state: sceneEngine.getState() });
+});
+sceneEngine.on('stopped', () => {
+  broadcastSse('scene_stopped', { state: sceneEngine.getState() });
+  broadcastSse('mode_update', { mode: sceneEngine.currentMode, state: sceneEngine.getState() });
+});
+sceneEngine.on('manual_trigger', (data) => {
+  broadcastSse('scene_trigger', data);
+});
+sceneEngine.on('bulb_externally_deselected', (data) => {
+  if (userConfig.philipsHue) {
+    userConfig.philipsHue.targetIds = data.remainingTargetIds;
+    userConfig.philipsHue.targetId = data.remainingTargetIds.join(', ');
+    saveConfigToFile(userConfig);
+    lightService.updateConfig(userConfig);
+  }
+  broadcastSse('bulb_externally_deselected', data);
+  broadcastSse('config_update', { config: userConfig });
+  lightService.addLog('Smart Lights', 'BULB_EXTERNALLY_DESELECTED', {
+    bulbId: data.rawId,
+    name: data.name,
+    source: data.source,
+    remainingCount: data.remainingTargetIds.length
+  }, true);
+});
+
+// Broadcast Sonos playback, room and configuration updates
+sonosService.on('playback_change', (nowPlaying) => {
+  broadcastSse('sonos_playback', nowPlaying);
+});
+sonosService.on('rooms_update', (rooms) => {
+  broadcastSse('sonos_rooms', rooms);
+});
+sonosService.on('config_updated', (cfg) => {
+  broadcastSse('sonos_config', cfg);
+});
 
 // Helper: parse request JSON body
 function parseJsonBody(req) {
@@ -244,6 +314,7 @@ async function handleRequest(req, res) {
   // --- API Routes ---
 
   // SSE Stream: /api/events/stream
+  // SSE Stream: /api/events/stream
   if (pathname === '/api/events/stream' && req.method === 'GET') {
     res.writeHead(200, {
       'Content-Type': 'text/event-stream',
@@ -252,7 +323,13 @@ async function handleRequest(req, res) {
       'Access-Control-Allow-Origin': '*'
     });
     res.write('\n');
+
+    if (clientDisconnectTimeout) {
+      clearTimeout(clientDisconnectTimeout);
+      clientDisconnectTimeout = null;
+    }
     sseClients.add(res);
+    lightService.setWebClientsCount(sseClients.size);
 
     // Send initial snapshot
     const initialData = {
@@ -260,17 +337,370 @@ async function handleRequest(req, res) {
       mode: lightService.currentMode,
       currentColor: lightService.currentLightColor,
       isCelebrating: lightService.currentMode === 'celebration',
-      match: espnService.getMatch(lightService.currentTeamId),
+      systemEnabled: lightService.isSystemActive(),
+      hasOpenWebApp: true,
+      appRunning: lightService.isAppRunning(),
+      match: lightService.currentTeamId ? espnService.getMatch(lightService.currentTeamId) : null,
       matches: espnService.getAllMatches(),
       config: userConfig,
-      logs: lightService.logs.slice(0, 30)
+      logs: lightService.logs.slice(0, 30),
+      sceneState: sceneEngine.getState(),
+      sonosState: sonosService.getStatus(),
+      holidayStations: HOLIDAY_STATIONS
     };
     res.write(`event: initial_state\ndata: ${JSON.stringify(initialData)}\n\n`);
 
     req.on('close', () => {
       sseClients.delete(res);
+      if (sseClients.size === 0) {
+        if (clientDisconnectTimeout) clearTimeout(clientDisconnectTimeout);
+        clientDisconnectTimeout = setTimeout(() => {
+          if (sseClients.size === 0) {
+            lightService.setWebClientsCount(0);
+            espnService.cancelAllPendingCelebrations();
+            if (sceneEngine.currentMode === 'gameday' || !sceneEngine.isForced) {
+              sceneEngine.stop(true);
+              if (sonosService.isPlaying) {
+                sonosService.stopPlayback(true).catch(() => {});
+              }
+            }
+            broadcastSse('state_update', {
+              appRunning: false,
+              activeTeam: null,
+              mode: 'standby'
+            });
+          }
+        }, 3500);
+      } else {
+        lightService.setWebClientsCount(sseClients.size);
+      }
     });
     return;
+  }
+
+  // POST /api/client/leave - Fast unload beacon from web browser
+  if (pathname === '/api/client/leave' && req.method === 'POST') {
+    if (sseClients.size <= 1) {
+      if (clientDisconnectTimeout) clearTimeout(clientDisconnectTimeout);
+      clientDisconnectTimeout = setTimeout(() => {
+        if (sseClients.size === 0) {
+          lightService.setWebClientsCount(0);
+          espnService.cancelAllPendingCelebrations();
+          if (sceneEngine.currentMode === 'gameday' || !sceneEngine.isForced) {
+            sceneEngine.stop(true);
+            if (sonosService.isPlaying) {
+              sonosService.stopPlayback(true).catch(() => {});
+            }
+          }
+        }
+      }, 1500);
+    }
+    return sendJson(res, 200, { success: true });
+  }
+
+  // POST /api/disarm - Disarm chosen team/scene and restore lights
+  if (pathname === '/api/disarm' && req.method === 'POST') {
+    await lightService.disarm();
+    espnService.cancelAllPendingCelebrations();
+    await sceneEngine.stop(true);
+    if (sonosService.isPlaying) {
+      await sonosService.stopPlayback(true).catch(() => {});
+    }
+    broadcastSse('state_update', {
+      appRunning: false,
+      activeTeam: null,
+      mode: 'standby'
+    });
+    return sendJson(res, 200, { success: true, appRunning: false });
+  }
+
+  // GET /api/status - Compatibility endpoint for Halloween Lights launcher & Homebridge plugin
+  if (pathname === '/api/status' && req.method === 'GET') {
+    const isHalloweenActive = (sceneEngine.currentMode === 'halloween' && sceneEngine.isActive);
+    return sendJson(res, 200, {
+      engine: {
+        active: isHalloweenActive,
+        mode: sceneEngine.currentMode || 'halloween',
+        cycleDuration: sceneEngine.config?.halloween?.cycleDuration || 7.74,
+        restorePreviousState: true
+      },
+      currentMode: sceneEngine.currentMode,
+      isActive: sceneEngine.isActive,
+      scenes: sceneEngine.getState(),
+      system: lightService.isSystemActive(),
+      activeTeam: lightService.currentTeamId
+    });
+  }
+
+  // GET /api/modes - All operational modes & active state
+  if (pathname === '/api/modes' && req.method === 'GET') {
+    return sendJson(res, 200, {
+      currentMode: sceneEngine.currentMode,
+      isActive: sceneEngine.isActive,
+      modes: [
+        { id: 'gameday', name: 'Game Day Lights', icon: '🏒', description: 'Live ESPN score sync & flashing goal celebrations' },
+        { id: 'halloween', name: 'Halloween Smart Lights', icon: '🎃', description: 'Orange & Purple sweep, lightning strikes, haunted flicker & spooky audio' },
+        { id: 'christmas', name: 'Christmas Smart Lights', icon: '🎄', description: 'Peppermint twist, evergreen glow, tree twinkle & cozy holiday stations' },
+        { id: 'candlelight', name: 'Candlelight Simulation', icon: '🕯️', description: 'Organic warm amber flame flicker with independent bulb de-sync & draft breeze' },
+        { id: 'party', name: 'Party Colors & Strobes', icon: '🎉', description: 'Rainbow flow, neon club swap, rave strobes, police siren & blackout bass drops' },
+        { id: 'music_sync', name: 'Sonos Music Sync', icon: '🎵', description: 'Real-time light pulse and rhythm synchronization to live Sonos audio' }
+      ],
+      state: sceneEngine.getState()
+    });
+  }
+
+  // POST /api/mode/select - Switch between modes
+  if (pathname === '/api/mode/select' && req.method === 'POST') {
+    try {
+      const body = await parseJsonBody(req);
+      const mode = body.mode;
+      const forceStart = body.options?.forceStart ?? (mode !== 'gameday');
+      const state = await sceneEngine.setMode(mode, { forceStart, ...(body.options || {}) });
+      broadcastSse('mode_update', { mode, state });
+      return sendJson(res, 200, { success: true, mode, state });
+    } catch (err) {
+      return sendJson(res, 400, { success: false, error: err.message });
+    }
+  }
+
+  // POST /api/system/reset - Full system reset: cleanly stop scenes & audio, disarm celebrations, reset lights
+  if (pathname === '/api/system/reset' && req.method === 'POST') {
+    try {
+      await sceneEngine.stop(true);
+      await lightService.disarm();
+      await sonosService.stopPlayback(true).catch(() => {});
+      broadcastSse('scene_stopped', { state: sceneEngine.getState() });
+      broadcastSse('state_update', {
+        mode: 'standby',
+        activeTeam: null,
+        appRunning: false
+      });
+      return sendJson(res, 200, { success: true, message: 'System reset cleanly' });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err.message });
+    }
+  }
+
+  // POST /api/scenes/config - Update scene engine config
+  if (pathname === '/api/scenes/config' && req.method === 'POST') {
+    try {
+      const body = await parseJsonBody(req);
+      const mode = body.mode;
+      sceneEngine.updateModeConfig(mode, body.config || {});
+      return sendJson(res, 200, { success: true, mode, config: sceneEngine.config[mode] });
+    } catch (err) {
+      return sendJson(res, 400, { success: false, error: err.message });
+    }
+  }
+
+  // POST /api/scenes/trigger - Manual interactive action
+  if (pathname === '/api/scenes/trigger' && req.method === 'POST') {
+    try {
+      const body = await parseJsonBody(req);
+      const type = body.type;
+      if (type === 'lightning') sceneEngine.triggerLightningStrike();
+      else if (type === 'bass_drop') sceneEngine.triggerBassDrop();
+      else if (type === 'blowout') sceneEngine.triggerCandleBlowout();
+      return sendJson(res, 200, { success: true, triggered: type });
+    } catch (err) {
+      return sendJson(res, 400, { success: false, error: err.message });
+    }
+  }
+
+  // POST /api/scenes/stop - Stop active scene and restore lights
+  if (pathname === '/api/scenes/stop' && req.method === 'POST') {
+    try {
+      await sceneEngine.stop(true);
+      return sendJson(res, 200, { success: true, stopped: true });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err.message });
+    }
+  }
+
+  // --- Sonos Multi-Room Endpoints ---
+
+  // GET /api/sonos/status
+  if (pathname === '/api/sonos/status' && req.method === 'GET') {
+    return sendJson(res, 200, sonosService.getStatus());
+  }
+
+  // GET /api/sonos/rooms
+  if (pathname === '/api/sonos/rooms' && req.method === 'GET') {
+    return sendJson(res, 200, { rooms: sonosService.getRooms() });
+  }
+
+  // GET /api/sonos/stations
+  if (pathname === '/api/sonos/stations' && req.method === 'GET') {
+    return sendJson(res, 200, { stations: HOLIDAY_STATIONS });
+  }
+
+  // POST /api/sonos/discover
+  if (pathname === '/api/sonos/discover' && req.method === 'POST') {
+    try {
+      const rooms = await sonosService.discover();
+      return sendJson(res, 200, { success: true, rooms });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err.message });
+    }
+  }
+
+  // POST /api/sonos/play
+  if (pathname === '/api/sonos/play' && req.method === 'POST') {
+    try {
+      const body = await parseJsonBody(req);
+      const result = await sonosService.playStation(body.stationId, body.rooms, body.volume);
+      broadcastSse('sonos_status', sonosService.getStatus());
+      return sendJson(res, 200, { success: true, result, status: sonosService.getStatus() });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err.message });
+    }
+  }
+
+  // POST /api/sonos/stop
+  if (pathname === '/api/sonos/stop' && req.method === 'POST') {
+    try {
+      const body = await parseJsonBody(req);
+      await sonosService.stopPlayback(body.restore !== false);
+      broadcastSse('sonos_status', sonosService.getStatus());
+      return sendJson(res, 200, { success: true, status: sonosService.getStatus() });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err.message });
+    }
+  }
+
+  // POST /api/sonos/pause
+  if (pathname === '/api/sonos/pause' && req.method === 'POST') {
+    try {
+      await sonosService.pause();
+      broadcastSse('sonos_status', sonosService.getStatus());
+      return sendJson(res, 200, { success: true, status: sonosService.getStatus() });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err.message });
+    }
+  }
+
+  // POST /api/sonos/resume
+  if (pathname === '/api/sonos/resume' && req.method === 'POST') {
+    try {
+      await sonosService.resume();
+      broadcastSse('sonos_status', sonosService.getStatus());
+      return sendJson(res, 200, { success: true, status: sonosService.getStatus() });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err.message });
+    }
+  }
+
+  // POST /api/sonos/next
+  if (pathname === '/api/sonos/next' && req.method === 'POST') {
+    try {
+      const body = await parseJsonBody(req);
+      await sonosService.next(body.category || null);
+      broadcastSse('sonos_status', sonosService.getStatus());
+      return sendJson(res, 200, { success: true, status: sonosService.getStatus() });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err.message });
+    }
+  }
+
+  // POST /api/sonos/previous
+  if (pathname === '/api/sonos/previous' && req.method === 'POST') {
+    try {
+      const body = await parseJsonBody(req);
+      await sonosService.previous(body.category || null);
+      broadcastSse('sonos_status', sonosService.getStatus());
+      return sendJson(res, 200, { success: true, status: sonosService.getStatus() });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err.message });
+    }
+  }
+
+  // POST /api/sonos/volume & /api/sonos/room-volume
+  if ((pathname === '/api/sonos/volume' || pathname === '/api/sonos/room-volume') && req.method === 'POST') {
+    try {
+      const body = await parseJsonBody(req);
+      await sonosService.setVolume(body.volume, body.room);
+      broadcastSse('sonos_status', sonosService.getStatus());
+      return sendJson(res, 200, { success: true, volume: body.volume, room: body.room, status: sonosService.getStatus() });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err.message });
+    }
+  }
+
+  // POST /api/sonos/room-mute
+  if (pathname === '/api/sonos/room-mute' && req.method === 'POST') {
+    try {
+      const body = await parseJsonBody(req);
+      await sonosService.setRoomMute(body.room, !!body.muted);
+      broadcastSse('sonos_status', sonosService.getStatus());
+      return sendJson(res, 200, { success: true, room: body.room, muted: !!body.muted, status: sonosService.getStatus() });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err.message });
+    }
+  }
+
+  // POST /api/sonos/mute-all
+  if (pathname === '/api/sonos/mute-all' && req.method === 'POST') {
+    try {
+      const body = await parseJsonBody(req);
+      await sonosService.toggleMuteAll(!!body.muted);
+      broadcastSse('sonos_status', sonosService.getStatus());
+      return sendJson(res, 200, { success: true, muted: !!body.muted, status: sonosService.getStatus() });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err.message });
+    }
+  }
+
+  // POST /api/sonos/select-rooms
+  if (pathname === '/api/sonos/select-rooms' && req.method === 'POST') {
+    try {
+      const body = await parseJsonBody(req);
+      sonosService.setSelectedRooms(body.rooms || []);
+      broadcastSse('sonos_status', sonosService.getStatus());
+      return sendJson(res, 200, { success: true, rooms: sonosService.config.selectedRooms, status: sonosService.getStatus() });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err.message });
+    }
+  }
+
+  // POST /api/start - Compatibility endpoint for Homebridge HalloweenLights plugin
+  if (pathname === '/api/start' && req.method === 'POST') {
+    try {
+      const body = await parseJsonBody(req);
+      const mode = body.mode || 'halloween';
+      const state = await sceneEngine.setMode(mode, { forceStart: true, ...(body.options || {}) });
+      if (body.playAudio !== false && sonosService.config.autoPlayWithScene) {
+        await sonosService.playStation(sonosService.config.stationId, sonosService.config.selectedRooms);
+      }
+      broadcastSse('mode_update', { mode, state });
+      return sendJson(res, 200, { ok: true, success: true, running: true, mode, state });
+    } catch (err) {
+      return sendJson(res, 500, { ok: false, error: err.message });
+    }
+  }
+
+  // POST /api/scenes/start - Explicit start for active scene
+  if (pathname === '/api/scenes/start' && req.method === 'POST') {
+    try {
+      const body = await parseJsonBody(req);
+      const mode = body.mode || sceneEngine.currentMode || 'halloween';
+      const state = await sceneEngine.setMode(mode, { forceStart: true, ...(body.options || {}) });
+      broadcastSse('mode_update', { mode, state });
+      return sendJson(res, 200, { success: true, mode, state });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err.message });
+    }
+  }
+
+  // POST /api/stop - Compatibility endpoint for Homebridge HalloweenLights plugin
+  if (pathname === '/api/stop' && req.method === 'POST') {
+    try {
+      await sceneEngine.stop(true);
+      await sonosService.stopPlayback(true).catch(() => {});
+      broadcastSse('sonos_status', sonosService.getStatus());
+      return sendJson(res, 200, { ok: true, success: true, running: false });
+    } catch (err) {
+      return sendJson(res, 500, { ok: false, error: err.message });
+    }
   }
 
   // GET /api/teams
@@ -285,8 +715,13 @@ async function handleRequest(req, res) {
       mode: lightService.currentMode,
       currentColor: lightService.currentLightColor,
       isCelebrating: lightService.currentMode === 'celebration',
-      match: espnService.getMatch(lightService.currentTeamId),
+      systemEnabled: lightService.isSystemActive(),
+      hasOpenWebApp: lightService.hasOpenWebApp(),
+      appRunning: lightService.isAppRunning(),
+      match: lightService.currentTeamId ? espnService.getMatch(lightService.currentTeamId) : null,
       matches: espnService.getAllMatches(),
+      sceneState: sceneEngine.getState(),
+      sonos: sonosService.getStatus(),
       logs: lightService.logs.slice(0, 50)
     });
   }
@@ -306,20 +741,42 @@ async function handleRequest(req, res) {
     }
   }
 
-  // POST /api/select-team
+  // POST /api/select-team - Arm Game Day Lights for chosen team
   if (pathname === '/api/select-team' && req.method === 'POST') {
     try {
       const body = await parseJsonBody(req);
       const teamId = body.teamId;
+
+      if (!teamId || teamId === 'none' || teamId === 'disarm') {
+        await lightService.disarm();
+        espnService.cancelAllPendingCelebrations();
+        broadcastSse('state_update', {
+          appRunning: false,
+          activeTeam: null,
+          mode: 'standby'
+        });
+        return sendJson(res, 200, { success: true, disarmed: true, appRunning: false });
+      }
+
       if (!TEAMS[teamId]) {
         return sendJson(res, 400, { error: 'Unknown team ID' });
       }
+
       userConfig.general.activeTeam = teamId;
       saveConfigToFile(userConfig);
-      await lightService.setAmbientLighting(teamId, false);
+      await lightService.selectTeam(teamId, true);
+
+      broadcastSse('state_update', {
+        activeTeam: teamId,
+        appRunning: lightService.isAppRunning(),
+        currentColor: TEAMS[teamId].ambientRgb,
+        match: espnService.getMatch(teamId)
+      });
+
       return sendJson(res, 200, {
         success: true,
         teamId,
+        appRunning: lightService.isAppRunning(),
         match: espnService.getMatch(teamId)
       });
     } catch (err) {
@@ -393,31 +850,38 @@ async function handleRequest(req, res) {
     }
   }
 
-  // POST /api/test-celebration
-  if (pathname === '/api/test-celebration' && req.method === 'POST') {
+  // POST or GET /api/test-celebration (and /api/homebridge/celebrate)
+  if ((pathname === '/api/test-celebration' || pathname === '/api/homebridge/celebrate') && (req.method === 'POST' || req.method === 'GET')) {
     try {
-      const body = await parseJsonBody(req);
-      const teamId = body.teamId || lightService.currentTeamId;
+      const body = req.method === 'POST' ? await parseJsonBody(req) : {};
+      const teamId = parsedUrl.searchParams.get('team') || body.teamId || lightService.currentTeamId;
       await lightService.triggerCelebration(teamId, {
-        type: 'MANUAL TEST',
-        summary: 'Manual celebration trigger from dashboard'
+        type: 'HOMEKIT SCENE',
+        summary: 'Goal Celebration triggered via Homebridge / Dashboard'
       });
-      return sendJson(res, 200, { success: true, teamId });
+      return sendJson(res, 200, { success: true, teamId, status: 1 });
     } catch (err) {
       return sendJson(res, 500, { error: err.message });
     }
   }
 
-  // POST /api/test-ambient (Restore lights to prior state)
-  if (pathname === '/api/test-ambient' && req.method === 'POST') {
+  // POST or GET /api/test-ambient (Restore lights to prior state)
+  if ((pathname === '/api/test-ambient' || pathname === '/api/homebridge/stop') && (req.method === 'POST' || req.method === 'GET')) {
     try {
-      const body = await parseJsonBody(req);
-      const teamId = body.teamId || lightService.currentTeamId;
+      const body = req.method === 'POST' ? await parseJsonBody(req) : {};
+      const teamId = parsedUrl.searchParams.get('team') || body.teamId || lightService.currentTeamId;
       await lightService.endCelebration();
-      return sendJson(res, 200, { success: true, teamId });
+      return sendJson(res, 200, { success: true, teamId, status: 0 });
     } catch (err) {
       return sendJson(res, 500, { error: err.message });
     }
+  }
+
+  // GET /api/homebridge/status - Returns 1 if celebrating, 0 otherwise
+  if (pathname === '/api/homebridge/status' && req.method === 'GET') {
+    const isCelebrating = lightService.currentMode === 'celebration';
+    res.writeHead(200, { 'Content-Type': 'text/plain', 'Access-Control-Allow-Origin': '*' });
+    return res.end(isCelebrating ? '1' : '0');
   }
 
   // POST /api/hue/discover
@@ -471,6 +935,30 @@ async function handleRequest(req, res) {
     }
   }
 
+  // GET /api/hue/lights - All individual Hue lights (indoor & outdoor categorized)
+  if (pathname === '/api/hue/lights' && req.method === 'GET') {
+    try {
+      const bridgeIp = (parsedUrl.searchParams.get('bridgeIp') || userConfig.philipsHue.bridgeIp || '').trim();
+      const username = (parsedUrl.searchParams.get('username') || userConfig.philipsHue.username || '').trim();
+      const result = await lightService.getHueLights(bridgeIp, username);
+      return sendJson(res, result.success ? 200 : 400, result);
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err.message });
+    }
+  }
+
+  // GET /api/lights/all - Discovered Philips lights & Homebridge color smart lights
+  if ((pathname === '/api/lights/all' || pathname === '/api/smart-lights') && req.method === 'GET') {
+    try {
+      const bridgeIp = (parsedUrl.searchParams.get('bridgeIp') || userConfig.philipsHue.bridgeIp || '').trim();
+      const username = (parsedUrl.searchParams.get('username') || userConfig.philipsHue.username || '').trim();
+      const result = await lightService.getAllSmartLights(bridgeIp, username);
+      return sendJson(res, result.success ? 200 : 400, result);
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err.message });
+    }
+  }
+
   // POST /api/hue/control - Direct Control of all configured Hue Lights
   if (pathname === '/api/hue/control' && req.method === 'POST') {
     try {
@@ -512,10 +1000,60 @@ async function handleRequest(req, res) {
       };
       saveConfigToFile(userConfig);
       lightService.updateConfig(userConfig);
+      if (body.general?.streamDelaySeconds !== undefined) {
+        espnService.setStreamDelaySeconds(userConfig.general.streamDelaySeconds);
+      }
       broadcastSse('config_update', { config: userConfig });
       return sendJson(res, 200, { success: true, config: userConfig });
     } catch (err) {
       return sendJson(res, 500, { error: err.message });
+    }
+  }
+
+  // POST /api/stream-sync - Sync live stream delay by TV clock (e.g. "4:31") or seconds offset
+  if (pathname === '/api/stream-sync' && req.method === 'POST') {
+    try {
+      const body = await parseJsonBody(req);
+      const teamId = body.teamId || lightService.currentTeamId;
+      let syncResult = null;
+
+      if (body.tvClock !== undefined && String(body.tvClock).trim() !== '') {
+        syncResult = espnService.syncByTvClock(teamId, String(body.tvClock));
+        if (!syncResult.success) {
+          return sendJson(res, 400, syncResult);
+        }
+      } else {
+        const currentDelay = espnService.getStreamDelaySeconds();
+        const targetDelay = body.deltaSeconds !== undefined
+          ? currentDelay + Number(body.deltaSeconds)
+          : Number(body.streamDelaySeconds ?? 0);
+        const applied = espnService.setStreamDelaySeconds(targetDelay);
+        const match = espnService.getMatch(teamId);
+        syncResult = {
+          success: true,
+          teamId,
+          streamDelaySeconds: applied,
+          liveClock: match?.liveClock || match?.clock || '',
+          match
+        };
+      }
+
+      userConfig.general.streamDelaySeconds = syncResult.streamDelaySeconds;
+      saveConfigToFile(userConfig);
+      lightService.updateConfig(userConfig);
+
+      broadcastSse('config_update', { config: userConfig });
+      broadcastSse('matches_update', {
+        matches: espnService.getAllMatches(),
+        activeMatch: espnService.getMatch(lightService.currentTeamId)
+      });
+
+      return sendJson(res, 200, {
+        ...syncResult,
+        matches: espnService.getAllMatches()
+      });
+    } catch (err) {
+      return sendJson(res, 500, { success: false, error: err.message });
     }
   }
 
@@ -528,6 +1066,9 @@ async function handleRequest(req, res) {
       userConfig.general.systemEnabled = newVal;
       saveConfigToFile(userConfig);
       lightService.updateConfig(userConfig);
+      if (!newVal && lightService.currentMode === 'celebration') {
+        await lightService.endCelebration();
+      }
       broadcastSse('config_update', { config: userConfig });
       broadcastSse('state_update', { systemEnabled: newVal });
       return sendJson(res, 200, { success: true, systemEnabled: newVal });
@@ -701,8 +1242,8 @@ async function handleRequest(req, res) {
       saveConfigToFile(userConfig);
       lightService.updateConfig(userConfig);
 
-      // Immediately set ambient lighting to new team color!
-      await lightService.setAmbientLighting(teamKey, true);
+      // Arm lights for chosen custom team!
+      await lightService.selectTeam(teamKey, true);
 
       // Immediately fetch live game data for this team from ESPN
       await espnService.fetchTeamGame(teamKey);
@@ -746,20 +1287,22 @@ async function handleRequest(req, res) {
 const server = http.createServer(handleRequest);
 
 let PORT = parseInt(process.env.PORT, 10) || 3300;
-let altServer = null;
+const extraServers = [];
 
 function startServer(portToTry) {
   server.listen(portToTry, '0.0.0.0', () => {
-    console.log(`\n🏒 Game Day Lights Server running at: http://localhost:${portToTry}`);
+    console.log(`\n🏒 Smart Lights Studio Server running at: http://localhost:${portToTry}`);
     console.log(`📡 Inbound Webhook endpoint: http://localhost:${portToTry}/api/webhooks/score`);
     console.log(`📡 ESPN Webhook endpoint:    http://localhost:${portToTry}/api/webhooks/espn`);
 
-    if (portToTry !== 3000 && !altServer) {
-      altServer = http.createServer(handleRequest);
-      altServer.on('error', () => { /* Port 3000 busy or in use, ignore gracefully */ });
-      altServer.listen(3000, '0.0.0.0', () => {
-        console.log(`🌐 Also accessible at: http://localhost:3000`);
+    const mirrorPorts = [3300, 3000, 5050].filter(p => p !== portToTry);
+    for (const mirrorPort of mirrorPorts) {
+      const mirrorSrv = http.createServer(handleRequest);
+      mirrorSrv.on('error', () => { /* Port busy or in use, ignore gracefully */ });
+      mirrorSrv.listen(mirrorPort, '0.0.0.0', () => {
+        console.log(`🌐 Also accessible at: http://localhost:${mirrorPort}`);
       });
+      extraServers.push(mirrorSrv);
     }
   });
 }
@@ -775,4 +1318,5 @@ server.on('error', (err) => {
 });
 
 startServer(PORT);
+
 
